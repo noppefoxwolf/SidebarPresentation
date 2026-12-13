@@ -41,36 +41,20 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
             }
 
         case .changed:
-            guard let interactiveTransition = transitionController?.interactiveTransition else {
-                return
-            }
-            let progress = SidebarGestureMetrics.presentationProgress(
+            transitionController?.updateInteractivePresentation(
                 translation: gesture.translation(in: gesture.view).x,
-                width: transitionController?.sidebarWidth
-                    ?? SidebarTransitionController.defaultSidebarWidth
+                in: gesture.view
             )
-            interactiveTransition.update(progress)
 
         case .ended:
-            guard let interactiveTransition = transitionController?.interactiveTransition else {
-                return
-            }
-            let progress = SidebarGestureMetrics.presentationProgress(
-                translation: gesture.translation(in: gesture.view).x,
-                width: transitionController?.sidebarWidth
-                    ?? SidebarTransitionController.defaultSidebarWidth
-            )
-            if SidebarGestureMetrics.shouldFinishPresentation(
+            transitionController?.finishInteractivePresentation(
                 velocity: gesture.velocity(in: gesture.view).x,
-                progress: progress
-            ) {
-                interactiveTransition.finish()
-            } else {
-                interactiveTransition.cancel()
-            }
+                translation: gesture.translation(in: gesture.view).x,
+                in: gesture.view
+            )
 
         case .cancelled, .failed:
-            transitionController?.interactiveTransition?.cancel()
+            transitionController?.cancelInteractivePresentation()
 
         default:
             break

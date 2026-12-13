@@ -10,7 +10,7 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
     private var transitionAnimator: UIViewPropertyAnimator?
     private var preparedTransitionID: ObjectIdentifier?
     private weak var preparedFromView: UIView?
-    private weak var preparedToView: UIView?
+    private(set) weak var preparedToView: UIView?
 
     init(sidebarWidth: CGFloat) {
         motion = SidebarPresentationMotion(sidebarWidth: sidebarWidth)
@@ -123,6 +123,7 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
             if toView.superview !== containerView {
                 containerView.addSubview(toView)
             }
+            toView.transform = .identity
             toView.frame = motion.sidebarFrame(progress: 0, in: containerView.bounds)
         } else {
             fromView.frame = transitionContext.initialFrame(for: fromViewController)
@@ -139,6 +140,9 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
         toView: UIView,
         isPresenting: Bool
     ) {
+        if isPresenting {
+            toView.transform = .identity
+        }
         let cancelled = transitionContext.transitionWasCancelled
         if cancelled {
             if isPresenting {

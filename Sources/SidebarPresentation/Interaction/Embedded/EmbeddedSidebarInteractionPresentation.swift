@@ -60,7 +60,7 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
     }
 
     public func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {
-        guard !isVisible else { return }
+        guard !isVisible, embeddedViewController?.isAnimatingToVisible != true else { return }
 
         switch gesture.state {
         case .began:
@@ -68,23 +68,30 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
 
         case .changed:
             guard let embeddedViewController else { return }
+            let translation = gesture.translation(in: gesture.view).x
+            let width = embeddedViewController.effectiveSidebarWidth
             let progress = SidebarGestureMetrics.presentationProgress(
-                translation: gesture.translation(in: gesture.view).x,
-                width: embeddedViewController.sidebarWidth
+                translation: translation,
+                width: width
             )
-            embeddedViewController.updateInteractivePresentation(progress)
+            let overdrag = SidebarGestureMetrics.presentationOverdrag(
+                translation: translation,
+                width: width
+            )
+            embeddedViewController.updateInteractivePresentation(progress, overdrag: overdrag)
 
         case .ended:
             guard let embeddedViewController else { return }
+            let velocity = gesture.velocity(in: gesture.view).x
             let progress = SidebarGestureMetrics.presentationProgress(
                 translation: gesture.translation(in: gesture.view).x,
-                width: embeddedViewController.sidebarWidth
+                width: embeddedViewController.effectiveSidebarWidth
             )
             if SidebarGestureMetrics.shouldFinishPresentation(
-                velocity: gesture.velocity(in: gesture.view).x,
+                velocity: velocity,
                 progress: progress
             ) {
-                embeddedViewController.finishInteractivePresentation()
+                embeddedViewController.finishInteractivePresentation(velocity: velocity)
             } else {
                 embeddedViewController.cancelInteractivePresentation()
             }
