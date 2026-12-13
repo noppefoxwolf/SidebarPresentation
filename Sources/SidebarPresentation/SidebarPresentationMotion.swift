@@ -273,20 +273,6 @@ struct SidebarPresentationMotion {
 struct SidebarLeadingSafeAreaAdjustment {
     private(set) var appliedInset: CGFloat = 0
 
-    static func requiredAdditionalInset(
-        leadingBuffer: CGFloat,
-        containerLeadingSafeAreaInset: CGFloat,
-        inheritedLeadingSafeAreaInset: CGFloat?
-    ) -> CGFloat {
-        let targetBuffer = max(leadingBuffer, 0)
-        let containerLeading = max(containerLeadingSafeAreaInset, 0)
-        if let inheritedLeadingSafeAreaInset {
-            let desiredTotal = containerLeading + targetBuffer
-            return max(desiredTotal - max(inheritedLeadingSafeAreaInset, 0), 0)
-        }
-        return containerLeading > 0 ? 0 : targetBuffer
-    }
-
     mutating func apply(_ inset: CGFloat, to viewController: UIViewController) {
         let targetInset = max(inset, 0)
         let delta = targetInset - appliedInset
@@ -296,34 +282,6 @@ struct SidebarLeadingSafeAreaAdjustment {
         insets.left += delta
         viewController.additionalSafeAreaInsets = insets
         appliedInset = targetInset
-    }
-
-    mutating func update(
-        leadingBuffer: CGFloat,
-        containerLeadingSafeAreaInset: CGFloat,
-        in viewController: UIViewController,
-        isAtRestingFrame: Bool
-    ) {
-        let inheritedLeadingSafeAreaInset: CGFloat?
-        if isAtRestingFrame,
-            viewController.isViewLoaded,
-            viewController.view.window != nil
-        {
-            inheritedLeadingSafeAreaInset = max(
-                viewController.view.safeAreaInsets.left
-                    - viewController.additionalSafeAreaInsets.left,
-                0
-            )
-        } else {
-            inheritedLeadingSafeAreaInset = nil
-        }
-
-        let targetInset = Self.requiredAdditionalInset(
-            leadingBuffer: leadingBuffer,
-            containerLeadingSafeAreaInset: containerLeadingSafeAreaInset,
-            inheritedLeadingSafeAreaInset: inheritedLeadingSafeAreaInset
-        )
-        apply(targetInset, to: viewController)
     }
 
     mutating func reset(from viewController: UIViewController) {

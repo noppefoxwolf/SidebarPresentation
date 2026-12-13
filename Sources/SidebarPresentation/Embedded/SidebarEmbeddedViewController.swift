@@ -48,6 +48,8 @@ final class SidebarEmbeddedViewController: UIViewController {
             }
         )
 
+        leadingSafeAreaAdjustment.apply(motion.presentationOverdrag, to: sidebarViewController)
+
         addChild(sidebarViewController)
         view.addSubview(dimmingView)
         view.addSubview(sidebarViewController.view)
@@ -55,7 +57,6 @@ final class SidebarEmbeddedViewController: UIViewController {
         sidebarViewController.didMove(toParent: self)
 
         updateViewForProgress()
-        updateLeadingSafeAreaAdjustment()
         updateInteractionState()
     }
 
@@ -63,14 +64,12 @@ final class SidebarEmbeddedViewController: UIViewController {
         super.viewSafeAreaInsetsDidChange()
         guard presentationAnimator?.isRunning != true else { return }
         updateViewForProgress()
-        updateLeadingSafeAreaAdjustment()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard presentationAnimator?.isRunning != true else { return }
         updateViewForProgress()
-        updateLeadingSafeAreaAdjustment()
     }
 
     func show(animated: Bool) {
@@ -86,7 +85,6 @@ final class SidebarEmbeddedViewController: UIViewController {
         view.isUserInteractionEnabled = true
         dismissPanGesture.isEnabled = false
         updateViewForProgress()
-        updateLeadingSafeAreaAdjustment()
     }
 
     func updateInteractivePresentation(_ progress: CGFloat, overdrag: CGFloat = 0) {
@@ -145,7 +143,6 @@ final class SidebarEmbeddedViewController: UIViewController {
             presentationOverdrag = 0
             isVisible = targetProgress > 0.5
             updateViewForProgress()
-            updateLeadingSafeAreaAdjustment()
             updateInteractionState()
             onVisibilityChanged?(isVisible)
             return
@@ -174,7 +171,6 @@ final class SidebarEmbeddedViewController: UIViewController {
             self.isVisible = targetProgress > 0.5
             self.presentationAnimator = nil
             self.updateViewForProgress()
-            self.updateLeadingSafeAreaAdjustment()
             self.updateInteractionState()
             self.onVisibilityChanged?(self.isVisible)
         }
@@ -246,22 +242,6 @@ final class SidebarEmbeddedViewController: UIViewController {
             dimmingView: dimmingView,
             in: view.bounds,
             leadingSafeAreaInset: view.safeAreaInsets.left
-        )
-    }
-
-    private func updateLeadingSafeAreaAdjustment() {
-        guard isViewLoaded else { return }
-
-        let restingMinX = view.bounds.minX - motion.presentationOverdrag
-        let isAtRestingFrame =
-            presentationProgress >= 0.999
-            && abs(presentationOverdrag) < 0.001
-            && abs(sidebarViewController.view.frame.minX - restingMinX) < 0.5
-        leadingSafeAreaAdjustment.update(
-            leadingBuffer: motion.presentationOverdrag,
-            containerLeadingSafeAreaInset: view.safeAreaInsets.left,
-            in: sidebarViewController,
-            isAtRestingFrame: isAtRestingFrame
         )
     }
 

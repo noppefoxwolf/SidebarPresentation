@@ -286,7 +286,7 @@ struct SidebarPresentationMotionTests {
         #expect(midState.overdrag == 0)
     }
 
-    @Test("Leading safe area adjustment preserves existing insets and avoids double counting")
+    @Test("Leading safe area adjustment preserves existing insets and resets cleanly")
     func leadingSafeAreaAdjustment() {
         let viewController = UIViewController()
         viewController.additionalSafeAreaInsets = UIEdgeInsets(
@@ -307,35 +307,6 @@ struct SidebarPresentationMotionTests {
         #expect(
             viewController.additionalSafeAreaInsets
                 == UIEdgeInsets(top: 4, left: 8, bottom: 12, right: 16)
-        )
-
-        #expect(
-            SidebarLeadingSafeAreaAdjustment.requiredAdditionalInset(
-                leadingBuffer: 20,
-                containerLeadingSafeAreaInset: 0,
-                inheritedLeadingSafeAreaInset: nil
-            ) == 20
-        )
-        #expect(
-            SidebarLeadingSafeAreaAdjustment.requiredAdditionalInset(
-                leadingBuffer: 20,
-                containerLeadingSafeAreaInset: 62,
-                inheritedLeadingSafeAreaInset: nil
-            ) == 0
-        )
-        #expect(
-            SidebarLeadingSafeAreaAdjustment.requiredAdditionalInset(
-                leadingBuffer: 20,
-                containerLeadingSafeAreaInset: 62,
-                inheritedLeadingSafeAreaInset: 82
-            ) == 0
-        )
-        #expect(
-            SidebarLeadingSafeAreaAdjustment.requiredAdditionalInset(
-                leadingBuffer: 20,
-                containerLeadingSafeAreaInset: 62,
-                inheritedLeadingSafeAreaInset: 62
-            ) == 20
         )
     }
 }
