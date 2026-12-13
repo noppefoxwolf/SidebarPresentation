@@ -10,10 +10,13 @@ final class SidebarEmbeddedViewController: UIViewController {
     private let dimmingView = DimmingView()
     private let dismissPanGesture = UIPanGestureRecognizer()
     private let motion: SidebarPresentationMotion
+    private var leadingSafeAreaAdjustment = SidebarLeadingSafeAreaAdjustment()
     private var presentationAnimator: UIViewPropertyAnimator?
     private var animationStartProgress: CGFloat = 0
+    private var animationStartOverdrag: CGFloat = 0
     private var animationTargetProgress: CGFloat = 0
     private var presentationProgress: CGFloat = 0
+    private var presentationOverdrag: CGFloat = 0
 
     private(set) var isVisible = false
 
@@ -30,16 +33,18 @@ final class SidebarEmbeddedViewController: UIViewController {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-    
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        
+
         dimmingView.alpha = 0
         dimmingView.addInteraction(
             TapActionInteraction { [weak self] in
                 self?.hide(animated: true)
             }
         )
+
+        leadingSafeAreaAdjustment.apply(motion.presentationOverdrag, to: sidebarViewController)
 
         addChild(sidebarViewController)
         view.addSubview(dimmingView)
@@ -65,14 +70,16 @@ final class SidebarEmbeddedViewController: UIViewController {
     func beginInteractivePresentation() {
         stopPresentationAnimator()
         presentationProgress = 0
+        presentationOverdrag = 0
         isVisible = false
         view.isUserInteractionEnabled = true
         dismissPanGesture.isEnabled = false
         updateViewForProgress()
     }
 
-    func updateInteractivePresentation(_ progress: CGFloat) {
+    func updateInteractivePresentation(_ progress: CGFloat, overdrag: CGFloat = 0) {
         presentationProgress = min(max(progress, 0), 1)
+        presentationOverdrag = min(max(overdrag, 0), motion.presentationOverdrag)
         updateViewForProgress()
     }
 
@@ -90,6 +97,7 @@ final class SidebarEmbeddedViewController: UIViewController {
 
     func detachFromParent() {
         stopPresentationAnimator()
+        leadingSafeAreaAdjustment.reset(from: sidebarViewController)
 
         sidebarViewController.willMove(toParent: nil)
         sidebarViewController.view.removeFromSuperview()
@@ -110,8 +118,12 @@ final class SidebarEmbeddedViewController: UIViewController {
 
         let targetProgress = min(max(targetProgress, 0), 1)
         let startProgress = presentationProgress
-        if !animated || abs(startProgress - targetProgress) < 0.001 {
+        let startOverdrag = presentationOverdrag
+        if !animated
+            || (abs(startProgress - targetProgress) < 0.001 && abs(startOverdrag) < 0.001)
+        {
             presentationProgress = targetProgress
+            presentationOverdrag = 0
             isVisible = targetProgress > 0.5
             updateViewForProgress()
             updateInteractionState()
@@ -120,6 +132,7 @@ final class SidebarEmbeddedViewController: UIViewController {
         }
 
         animationStartProgress = startProgress
+        animationStartOverdrag = startOverdrag
         animationTargetProgress = targetProgress
 
         let animator = UIViewPropertyAnimator(
@@ -129,11 +142,13 @@ final class SidebarEmbeddedViewController: UIViewController {
             [weak self] in
             guard let self else { return }
             self.presentationProgress = targetProgress
+            self.presentationOverdrag = 0
             self.updateViewForProgress()
         }
         animator.addCompletion { [weak self] _ in
             guard let self else { return }
             self.presentationProgress = targetProgress
+            self.presentationOverdrag = 0
             self.isVisible = targetProgress > 0.5
             self.presentationAnimator = nil
             self.updateViewForProgress()
@@ -152,6 +167,7 @@ final class SidebarEmbeddedViewController: UIViewController {
             let fractionComplete = CGFloat(presentationAnimator.fractionComplete)
             presentationProgress = animationStartProgress
                 + (animationTargetProgress - animationStartProgress) * fractionComplete
+            presentationOverdrag = animationStartOverdrag * (1 - fractionComplete)
             presentationAnimator.stopAnimation(true)
             updateViewForProgress()
         }
@@ -164,6 +180,7 @@ final class SidebarEmbeddedViewController: UIViewController {
 
         motion.apply(
             progress: presentationProgress,
+            overdrag: presentationOverdrag,
             sidebarView: sidebarViewController.view,
             dimmingView: dimmingView,
             in: view.bounds
@@ -189,6 +206,7 @@ final class SidebarEmbeddedViewController: UIViewController {
         case .began:
             stopPresentationAnimator()
             presentationProgress = 1
+            presentationOverdrag = 0
             updateViewForProgress()
 
         case .changed:

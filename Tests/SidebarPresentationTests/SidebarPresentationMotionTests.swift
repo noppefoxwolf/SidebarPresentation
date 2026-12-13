@@ -27,6 +27,29 @@ struct SidebarPresentationMotionTests {
         )
     }
 
+    @Test("Presentation overdrag applies rubber-banding up to 20pt beyond sidebar width")
+    func presentationOverdrag() {
+        #expect(
+            SidebarGestureMetrics.presentationOverdrag(
+                translation: 320,
+                width: 320
+            ) == 0
+        )
+        #expect(
+            SidebarGestureMetrics.presentationOverdrag(
+                translation: 340,
+                width: 320
+            ) == 10
+        )
+
+        let largeDrag = SidebarGestureMetrics.presentationOverdrag(
+            translation: 1000,
+            width: 320
+        )
+        #expect(largeDrag > 15)
+        #expect(largeDrag < SidebarPresentationMotion.maxPresentationOverdrag)
+    }
+
     @Test("Dismissal progress uses the reverse horizontal direction")
     func dismissalProgress() {
         #expect(
@@ -43,18 +66,50 @@ struct SidebarPresentationMotionTests {
         )
     }
 
-    @Test("Sidebar motion calculates its frame from progress")
+    @Test("Sidebar motion includes 20pt leading overdrag buffer in frame calculation")
     func sidebarFrame() {
         let motion = SidebarPresentationMotion(sidebarWidth: 320)
         let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
 
         #expect(
             motion.sidebarFrame(progress: 0, in: bounds)
-                == CGRect(x: -320, y: 0, width: 320, height: 600)
+                == CGRect(x: -340, y: 0, width: 340, height: 600)
         )
         #expect(
             motion.sidebarFrame(progress: 1, in: bounds)
-                == CGRect(x: 0, y: 0, width: 320, height: 600)
+                == CGRect(x: -20, y: 0, width: 340, height: 600)
+        )
+        #expect(
+            motion.sidebarFrame(progress: 1, overdrag: 20, in: bounds)
+                == CGRect(x: 0, y: 0, width: 340, height: 600)
+        )
+        #expect(
+            motion.sidebarFrame(progress: 1, overdrag: 50, in: bounds)
+                == CGRect(x: 0, y: 0, width: 340, height: 600)
+        )
+    }
+
+    @Test("Leading safe area adjustment preserves existing insets and resets cleanly")
+    func leadingSafeAreaAdjustment() {
+        let viewController = UIViewController()
+        viewController.additionalSafeAreaInsets = UIEdgeInsets(
+            top: 4,
+            left: 8,
+            bottom: 12,
+            right: 16
+        )
+
+        var adjustment = SidebarLeadingSafeAreaAdjustment()
+        adjustment.apply(20, to: viewController)
+        #expect(viewController.additionalSafeAreaInsets.left == 28)
+
+        adjustment.apply(20, to: viewController)
+        #expect(viewController.additionalSafeAreaInsets.left == 28)
+
+        adjustment.reset(from: viewController)
+        #expect(
+            viewController.additionalSafeAreaInsets
+                == UIEdgeInsets(top: 4, left: 8, bottom: 12, right: 16)
         )
     }
 }
