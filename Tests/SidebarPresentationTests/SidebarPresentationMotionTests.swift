@@ -61,6 +61,73 @@ struct SidebarPresentationMotionTests {
         #expect(fullDuration <= SidebarPresentationMotion.animationDuration)
     }
 
+    @Test("Flick spring overshoots on release while staying within the 20pt buffer")
+    func flickSpringOvershoot() {
+        let maxOvershoot =
+            SidebarPresentationMotion.maxPresentationOverdrag
+            - SidebarPresentationMotion.springOvershootSafetyMargin
+
+        let midDamping = SidebarPresentationMotion.springDamping(
+            forRemainingDistance: 160,
+            maxOvershoot: maxOvershoot
+        )
+        let midVelocity = SidebarPresentationMotion.clampedSpringVelocity(
+            damping: midDamping,
+            initialOffset: -160,
+            velocity: 1000,
+            maxOvershoot: maxOvershoot
+        )
+        let midOvershoot = SidebarPresentationMotion.springOvershoot(
+            damping: midDamping,
+            initialOffset: -160,
+            velocity: midVelocity
+        )
+        #expect(midOvershoot > 0)
+        #expect(midOvershoot <= SidebarPresentationMotion.maxPresentationOverdrag)
+
+        let fastDamping = SidebarPresentationMotion.springDamping(
+            forRemainingDistance: 10,
+            maxOvershoot: maxOvershoot
+        )
+        let fastVelocity = SidebarPresentationMotion.clampedSpringVelocity(
+            damping: fastDamping,
+            initialOffset: -10,
+            velocity: 5000,
+            maxOvershoot: maxOvershoot
+        )
+        let fastOvershoot = SidebarPresentationMotion.springOvershoot(
+            damping: fastDamping,
+            initialOffset: -10,
+            velocity: fastVelocity
+        )
+        #expect(fastOvershoot > 15)
+        #expect(fastOvershoot <= SidebarPresentationMotion.maxPresentationOverdrag)
+
+        let wideDamping = SidebarPresentationMotion.springDamping(
+            forRemainingDistance: 600,
+            maxOvershoot: maxOvershoot
+        )
+        let wideOvershoot = SidebarPresentationMotion.springOvershoot(
+            damping: wideDamping,
+            initialOffset: -600,
+            velocity: 0
+        )
+        #expect(wideOvershoot <= SidebarPresentationMotion.maxPresentationOverdrag)
+
+        #expect(
+            SidebarPresentationMotion.presentationSpringTimingParameters(
+                remainingDistance: 160,
+                velocity: 800
+            ) != nil
+        )
+        #expect(
+            SidebarPresentationMotion.presentationSpringTimingParameters(
+                remainingDistance: 0.5,
+                velocity: 800
+            ) == nil
+        )
+    }
+
     @Test("Dismissal progress uses the reverse horizontal direction")
     func dismissalProgress() {
         #expect(
@@ -98,6 +165,20 @@ struct SidebarPresentationMotionTests {
             motion.sidebarFrame(progress: 1, overdrag: 50, in: bounds)
                 == CGRect(x: 0, y: 0, width: 340, height: 600)
         )
+
+        let midState = motion.progressAndOverdrag(
+            for: CGRect(x: -180, y: 0, width: 340, height: 600),
+            in: bounds
+        )
+        #expect(midState.progress == 0.5)
+        #expect(midState.overdrag == 0)
+
+        let overdragState = motion.progressAndOverdrag(
+            for: CGRect(x: -8, y: 0, width: 340, height: 600),
+            in: bounds
+        )
+        #expect(overdragState.progress == 1)
+        #expect(overdragState.overdrag == 12)
     }
 
     @Test("Leading safe area adjustment preserves existing insets and resets cleanly")

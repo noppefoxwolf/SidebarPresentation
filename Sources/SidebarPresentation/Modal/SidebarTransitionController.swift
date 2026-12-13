@@ -115,17 +115,33 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
         }
 
         guard let toView = animator?.preparedToView, toView.transform != .identity else {
+            let remainingDistance = (1 - progress) * width
+            interactiveTransition.timingCurve =
+                SidebarPresentationMotion.presentationSpringTimingParameters(
+                    remainingDistance: remainingDistance,
+                    velocity: velocity
+                )
             interactiveTransition.finish()
             return
         }
 
-        let settleDuration = SidebarPresentationMotion.overdragSettleDuration(
-            for: toView.transform.tx
-        )
-        let settleAnimator = UIViewPropertyAnimator(
-            duration: settleDuration,
-            curve: SidebarPresentationMotion.animationCurve
+        let remainingDistance = -toView.transform.tx
+        let settleAnimator: UIViewPropertyAnimator
+        if let springTiming = SidebarPresentationMotion.presentationSpringTimingParameters(
+            remainingDistance: remainingDistance,
+            velocity: velocity
         ) {
+            settleAnimator = UIViewPropertyAnimator(duration: 0, timingParameters: springTiming)
+        } else {
+            let settleDuration = SidebarPresentationMotion.overdragSettleDuration(
+                for: toView.transform.tx
+            )
+            settleAnimator = UIViewPropertyAnimator(
+                duration: settleDuration,
+                curve: SidebarPresentationMotion.animationCurve
+            )
+        }
+        settleAnimator.addAnimations {
             toView.transform = .identity
         }
         settleAnimator.addCompletion { [weak self, weak interactiveTransition] _ in

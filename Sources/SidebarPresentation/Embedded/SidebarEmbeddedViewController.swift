@@ -83,8 +83,8 @@ final class SidebarEmbeddedViewController: UIViewController {
         updateViewForProgress()
     }
 
-    func finishInteractivePresentation() {
-        animate(to: 1, animated: true)
+    func finishInteractivePresentation(velocity: CGFloat = 0) {
+        animate(to: 1, animated: true, interactiveVelocity: velocity)
     }
 
     func cancelInteractivePresentation() {
@@ -113,7 +113,11 @@ final class SidebarEmbeddedViewController: UIViewController {
         return motion.sidebarWidth(in: view.bounds)
     }
 
-    private func animate(to targetProgress: CGFloat, animated: Bool) {
+    private func animate(
+        to targetProgress: CGFloat,
+        animated: Bool,
+        interactiveVelocity: CGFloat? = nil
+    ) {
         stopPresentationAnimator()
         updateViewForProgress()
 
@@ -135,18 +139,13 @@ final class SidebarEmbeddedViewController: UIViewController {
         animationStartOverdrag = startOverdrag
         animationTargetProgress = targetProgress
 
-        let duration = progressDelta < 0.001
-            ? SidebarPresentationMotion.overdragSettleDuration(
-                for: startOverdrag,
-                maxOverdrag: motion.presentationOverdrag
-            )
-            : SidebarPresentationMotion.animationDuration
-
-        let animator = UIViewPropertyAnimator(
-            duration: duration,
-            curve: SidebarPresentationMotion.animationCurve
-        ) {
-            [weak self] in
+        let animator = makeAnimator(
+            startProgress: startProgress,
+            targetProgress: targetProgress,
+            startOverdrag: startOverdrag,
+            interactiveVelocity: interactiveVelocity
+        )
+        animator.addAnimations { [weak self] in
             guard let self else { return }
             self.presentationProgress = targetProgress
             self.presentationOverdrag = 0
@@ -167,14 +166,49 @@ final class SidebarEmbeddedViewController: UIViewController {
         animator.startAnimation()
     }
 
+    private func makeAnimator(
+        startProgress: CGFloat,
+        targetProgress: CGFloat,
+        startOverdrag: CGFloat,
+        interactiveVelocity: CGFloat?
+    ) -> UIViewPropertyAnimator {
+        if targetProgress == 1, let interactiveVelocity {
+            let remainingDistance = (1 - startProgress) * effectiveSidebarWidth - startOverdrag
+            if let springTiming = SidebarPresentationMotion.presentationSpringTimingParameters(
+                remainingDistance: remainingDistance,
+                velocity: interactiveVelocity,
+                maxOverdrag: motion.presentationOverdrag
+            ) {
+                return UIViewPropertyAnimator(duration: 0, timingParameters: springTiming)
+            }
+        }
+
+        let duration = abs(startProgress - targetProgress) < 0.001
+            ? SidebarPresentationMotion.overdragSettleDuration(
+                for: startOverdrag,
+                maxOverdrag: motion.presentationOverdrag
+            )
+            : SidebarPresentationMotion.animationDuration
+        return UIViewPropertyAnimator(
+            duration: duration,
+            curve: SidebarPresentationMotion.animationCurve
+        )
+    }
+
     private func stopPresentationAnimator() {
         guard let presentationAnimator else { return }
 
         if presentationAnimator.isRunning {
-            let fractionComplete = CGFloat(presentationAnimator.fractionComplete)
-            presentationProgress = animationStartProgress
-                + (animationTargetProgress - animationStartProgress) * fractionComplete
-            presentationOverdrag = animationStartOverdrag * (1 - fractionComplete)
+            if let presentationFrame = sidebarViewController.view.layer.presentation()?.frame {
+                let state = motion.progressAndOverdrag(for: presentationFrame, in: view.bounds)
+                presentationProgress = state.progress
+                presentationOverdrag = state.overdrag
+            } else {
+                let fractionComplete = CGFloat(presentationAnimator.fractionComplete)
+                presentationProgress = animationStartProgress
+                    + (animationTargetProgress - animationStartProgress) * fractionComplete
+                presentationOverdrag = animationStartOverdrag * (1 - fractionComplete)
+            }
             presentationAnimator.stopAnimation(true)
             updateViewForProgress()
         }
