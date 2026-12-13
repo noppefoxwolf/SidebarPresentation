@@ -56,7 +56,9 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
             : SidebarPresentationMotion.animationCurve
         let isPresenting = self.isPresenting
         let motion = self.motion
-        let containerBounds = transitionContext.containerView.bounds
+        let containerView = transitionContext.containerView
+        let containerBounds = containerView.bounds
+        let leadingSafeAreaInset = containerView.safeAreaInsets.left
 
         let animator = UIViewPropertyAnimator(
             duration: duration,
@@ -65,12 +67,14 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
             if isPresenting {
                 views.toView.frame = motion.sidebarFrame(
                     progress: 1,
-                    in: containerBounds
+                    in: containerBounds,
+                    leadingSafeAreaInset: leadingSafeAreaInset
                 )
             } else {
                 views.fromView.frame = motion.sidebarFrame(
                     progress: 0,
-                    in: containerBounds
+                    in: containerBounds,
+                    leadingSafeAreaInset: leadingSafeAreaInset
                 )
             }
         }
@@ -124,7 +128,11 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
                 containerView.addSubview(toView)
             }
             toView.transform = .identity
-            toView.frame = motion.sidebarFrame(progress: 0, in: containerView.bounds)
+            toView.frame = motion.sidebarFrame(
+                progress: 0,
+                in: containerView.bounds,
+                leadingSafeAreaInset: containerView.safeAreaInsets.left
+            )
         } else {
             fromView.frame = transitionContext.initialFrame(for: fromViewController)
         }
@@ -148,9 +156,11 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
             if isPresenting {
                 toView.removeFromSuperview()
             } else {
+                let containerView = transitionContext.containerView
                 fromView.frame = motion.sidebarFrame(
                     progress: 1,
-                    in: transitionContext.containerView.bounds
+                    in: containerView.bounds,
+                    leadingSafeAreaInset: containerView.safeAreaInsets.left
                 )
             }
         } else if !isPresenting {

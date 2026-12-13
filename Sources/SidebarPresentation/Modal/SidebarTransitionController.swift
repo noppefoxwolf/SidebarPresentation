@@ -174,9 +174,14 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
     }
 
     private func effectiveSidebarWidth(in referenceView: UIView?) -> CGFloat {
-        let bounds = animator?.preparedToView?.superview?.bounds ?? referenceView?.bounds ?? .zero
+        let targetView = animator?.preparedToView?.superview ?? referenceView
+        let bounds = targetView?.bounds ?? .zero
         guard bounds.width > 0 else { return sidebarWidth }
-        return motion.sidebarWidth(in: bounds)
+        let leadingSafeAreaInset = targetView?.safeAreaInsets.left ?? 0
+        return motion.sidebarWidth(
+            in: bounds,
+            leadingSafeAreaInset: leadingSafeAreaInset
+        )
     }
 
     private func handleDismissGesture(

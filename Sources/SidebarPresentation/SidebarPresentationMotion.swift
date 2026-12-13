@@ -204,17 +204,22 @@ struct SidebarPresentationMotion {
         )
     }
 
-    func sidebarWidth(in bounds: CGRect) -> CGFloat {
-        max(min(sidebarWidth, bounds.width), 0)
+    func sidebarWidth(
+        in bounds: CGRect,
+        leadingSafeAreaInset: CGFloat = 0
+    ) -> CGFloat {
+        let adjustedWidth = max(sidebarWidth, 0) + max(leadingSafeAreaInset, 0)
+        return max(min(adjustedWidth, bounds.width), 0)
     }
 
     func sidebarFrame(
         progress: CGFloat,
         overdrag: CGFloat = 0,
-        in bounds: CGRect
+        in bounds: CGRect,
+        leadingSafeAreaInset: CGFloat = 0
     ) -> CGRect {
         let progress = min(max(progress, 0), 1)
-        let width = sidebarWidth(in: bounds)
+        let width = sidebarWidth(in: bounds, leadingSafeAreaInset: leadingSafeAreaInset)
         let leadingBuffer = presentationOverdrag
         let clampedOverdrag = min(max(overdrag, 0), leadingBuffer)
         return CGRect(
@@ -227,9 +232,10 @@ struct SidebarPresentationMotion {
 
     func progressAndOverdrag(
         for sidebarFrame: CGRect,
-        in bounds: CGRect
+        in bounds: CGRect,
+        leadingSafeAreaInset: CGFloat = 0
     ) -> (progress: CGFloat, overdrag: CGFloat) {
-        let width = sidebarWidth(in: bounds)
+        let width = sidebarWidth(in: bounds, leadingSafeAreaInset: leadingSafeAreaInset)
         let closedX = bounds.minX - presentationOverdrag - width
         let offsetFromClosed = sidebarFrame.minX - closedX
         if offsetFromClosed <= width {
@@ -249,9 +255,15 @@ struct SidebarPresentationMotion {
         overdrag: CGFloat = 0,
         sidebarView: UIView,
         dimmingView: UIView,
-        in bounds: CGRect
+        in bounds: CGRect,
+        leadingSafeAreaInset: CGFloat = 0
     ) {
-        sidebarView.frame = sidebarFrame(progress: progress, overdrag: overdrag, in: bounds)
+        sidebarView.frame = sidebarFrame(
+            progress: progress,
+            overdrag: overdrag,
+            in: bounds,
+            leadingSafeAreaInset: leadingSafeAreaInset
+        )
         dimmingView.frame = bounds
         dimmingView.alpha = min(max(progress, 0), 1)
     }
@@ -260,6 +272,20 @@ struct SidebarPresentationMotion {
 @MainActor
 struct SidebarLeadingSafeAreaAdjustment {
     private(set) var appliedInset: CGFloat = 0
+
+    static func requiredAdditionalInset(
+        leadingBuffer: CGFloat,
+        containerLeadingSafeAreaInset: CGFloat,
+        inheritedLeadingSafeAreaInset: CGFloat?
+    ) -> CGFloat {
+        let targetBuffer = max(leadingBuffer, 0)
+        let containerLeading = max(containerLeadingSafeAreaInset, 0)
+        if let inheritedLeadingSafeAreaInset {
+            let desiredTotal = containerLeading + targetBuffer
+            return max(desiredTotal - max(inheritedLeadingSafeAreaInset, 0), 0)
+        }
+        return containerLeading > 0 ? 0 : targetBuffer
+    }
 
     mutating func apply(_ inset: CGFloat, to viewController: UIViewController) {
         let targetInset = max(inset, 0)
@@ -270,6 +296,34 @@ struct SidebarLeadingSafeAreaAdjustment {
         insets.left += delta
         viewController.additionalSafeAreaInsets = insets
         appliedInset = targetInset
+    }
+
+    mutating func update(
+        leadingBuffer: CGFloat,
+        containerLeadingSafeAreaInset: CGFloat,
+        in viewController: UIViewController,
+        isAtRestingFrame: Bool
+    ) {
+        let inheritedLeadingSafeAreaInset: CGFloat?
+        if isAtRestingFrame,
+            viewController.isViewLoaded,
+            viewController.view.window != nil
+        {
+            inheritedLeadingSafeAreaInset = max(
+                viewController.view.safeAreaInsets.left
+                    - viewController.additionalSafeAreaInsets.left,
+                0
+            )
+        } else {
+            inheritedLeadingSafeAreaInset = nil
+        }
+
+        let targetInset = Self.requiredAdditionalInset(
+            leadingBuffer: leadingBuffer,
+            containerLeadingSafeAreaInset: containerLeadingSafeAreaInset,
+            inheritedLeadingSafeAreaInset: inheritedLeadingSafeAreaInset
+        )
+        apply(targetInset, to: viewController)
     }
 
     mutating func reset(from viewController: UIViewController) {

@@ -33,7 +33,8 @@ final class SidebarPresentationController: UIPresentationController {
         guard let containerView else { return .zero }
         return motion.sidebarFrame(
             progress: 1,
-            in: containerView.bounds
+            in: containerView.bounds,
+            leadingSafeAreaInset: containerView.safeAreaInsets.left
         )
     }
 
@@ -42,12 +43,13 @@ final class SidebarPresentationController: UIPresentationController {
         dimmingView.frame = containerView?.bounds ?? .zero
         guard let presentedView, presentedView.transform == .identity else { return }
         presentedView.frame = frameOfPresentedViewInContainerView
+        updateLeadingSafeAreaAdjustment(isAtRestingFrame: true)
     }
 
     override func presentationTransitionWillBegin() {
         guard let containerView else { return }
 
-        leadingSafeAreaAdjustment.apply(motion.presentationOverdrag, to: presentedViewController)
+        updateLeadingSafeAreaAdjustment(isAtRestingFrame: false)
 
         dimmingView.frame = containerView.bounds
         dimmingView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -72,6 +74,7 @@ final class SidebarPresentationController: UIPresentationController {
             return
         }
 
+        updateLeadingSafeAreaAdjustment(isAtRestingFrame: true)
         containerView?.addGestureRecognizer(dismissPanGesture)
     }
 
@@ -97,7 +100,24 @@ final class SidebarPresentationController: UIPresentationController {
             dimmingView.removeFromSuperview()
         } else {
             dimmingView.alpha = 1
+            updateLeadingSafeAreaAdjustment(isAtRestingFrame: true)
         }
+    }
+
+    private func updateLeadingSafeAreaAdjustment(isAtRestingFrame: Bool) {
+        guard let containerView else { return }
+
+        let restingMinX = containerView.bounds.minX - motion.presentationOverdrag
+        let isResting =
+            isAtRestingFrame
+            && presentedView?.transform == .identity
+            && presentedView.map { abs($0.frame.minX - restingMinX) < 0.5 } == true
+        leadingSafeAreaAdjustment.update(
+            leadingBuffer: motion.presentationOverdrag,
+            containerLeadingSafeAreaInset: containerView.safeAreaInsets.left,
+            in: presentedViewController,
+            isAtRestingFrame: isResting
+        )
     }
 
     @objc
