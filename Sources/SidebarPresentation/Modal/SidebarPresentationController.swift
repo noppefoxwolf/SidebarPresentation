@@ -33,7 +33,8 @@ final class SidebarPresentationController: UIPresentationController {
         guard let containerView else { return .zero }
         return motion.sidebarFrame(
             progress: 1,
-            in: containerView.bounds
+            in: containerView.bounds,
+            leadingSafeAreaInset: containerView.safeAreaInsets.left
         )
     }
 

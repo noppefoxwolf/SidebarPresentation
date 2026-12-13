@@ -248,6 +248,44 @@ struct SidebarPresentationMotionTests {
         #expect(overdragState.overdrag == 12)
     }
 
+    @Test("Sidebar motion expands width by leading safe area inset so content width is preserved")
+    func sidebarFrameWithLeadingSafeAreaInset() {
+        let motion = SidebarPresentationMotion(sidebarWidth: 280)
+        let bounds = CGRect(x: 0, y: 0, width: 874, height: 402)
+        let leadingSafeArea: CGFloat = 62
+
+        #expect(
+            motion.sidebarWidth(in: bounds, leadingSafeAreaInset: leadingSafeArea) == 342
+        )
+        #expect(
+            motion.sidebarFrame(
+                progress: 0,
+                in: bounds,
+                leadingSafeAreaInset: leadingSafeArea
+            ) == CGRect(x: -362, y: 0, width: 362, height: 402)
+        )
+        #expect(
+            motion.sidebarFrame(
+                progress: 1,
+                in: bounds,
+                leadingSafeAreaInset: leadingSafeArea
+            ) == CGRect(x: -20, y: 0, width: 362, height: 402)
+        )
+
+        let narrowBounds = CGRect(x: 0, y: 0, width: 300, height: 402)
+        #expect(
+            motion.sidebarWidth(in: narrowBounds, leadingSafeAreaInset: leadingSafeArea) == 300
+        )
+
+        let midState = motion.progressAndOverdrag(
+            for: CGRect(x: -191, y: 0, width: 362, height: 402),
+            in: bounds,
+            leadingSafeAreaInset: leadingSafeArea
+        )
+        #expect(midState.progress == 0.5)
+        #expect(midState.overdrag == 0)
+    }
+
     @Test("Leading safe area adjustment preserves existing insets and resets cleanly")
     func leadingSafeAreaAdjustment() {
         let viewController = UIViewController()

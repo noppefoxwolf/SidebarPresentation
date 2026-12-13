@@ -60,6 +60,12 @@ final class SidebarEmbeddedViewController: UIViewController {
         updateInteractionState()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        guard presentationAnimator?.isRunning != true else { return }
+        updateViewForProgress()
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard presentationAnimator?.isRunning != true else { return }
@@ -114,7 +120,10 @@ final class SidebarEmbeddedViewController: UIViewController {
 
     var effectiveSidebarWidth: CGFloat {
         guard isViewLoaded, view.bounds.width > 0 else { return sidebarWidth }
-        return motion.sidebarWidth(in: view.bounds)
+        return motion.sidebarWidth(
+            in: view.bounds,
+            leadingSafeAreaInset: view.safeAreaInsets.left
+        )
     }
 
     private func animate(
@@ -203,7 +212,11 @@ final class SidebarEmbeddedViewController: UIViewController {
 
         if presentationAnimator.isRunning {
             if let presentationFrame = sidebarViewController.view.layer.presentation()?.frame {
-                let state = motion.progressAndOverdrag(for: presentationFrame, in: view.bounds)
+                let state = motion.progressAndOverdrag(
+                    for: presentationFrame,
+                    in: view.bounds,
+                    leadingSafeAreaInset: view.safeAreaInsets.left
+                )
                 presentationProgress = state.progress
                 presentationOverdrag = state.overdrag
             } else {
@@ -227,7 +240,8 @@ final class SidebarEmbeddedViewController: UIViewController {
             overdrag: presentationOverdrag,
             sidebarView: sidebarViewController.view,
             dimmingView: dimmingView,
-            in: view.bounds
+            in: view.bounds,
+            leadingSafeAreaInset: view.safeAreaInsets.left
         )
     }
 

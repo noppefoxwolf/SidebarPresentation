@@ -204,17 +204,22 @@ struct SidebarPresentationMotion {
         )
     }
 
-    func sidebarWidth(in bounds: CGRect) -> CGFloat {
-        max(min(sidebarWidth, bounds.width), 0)
+    func sidebarWidth(
+        in bounds: CGRect,
+        leadingSafeAreaInset: CGFloat = 0
+    ) -> CGFloat {
+        let adjustedWidth = max(sidebarWidth, 0) + max(leadingSafeAreaInset, 0)
+        return max(min(adjustedWidth, bounds.width), 0)
     }
 
     func sidebarFrame(
         progress: CGFloat,
         overdrag: CGFloat = 0,
-        in bounds: CGRect
+        in bounds: CGRect,
+        leadingSafeAreaInset: CGFloat = 0
     ) -> CGRect {
         let progress = min(max(progress, 0), 1)
-        let width = sidebarWidth(in: bounds)
+        let width = sidebarWidth(in: bounds, leadingSafeAreaInset: leadingSafeAreaInset)
         let leadingBuffer = presentationOverdrag
         let clampedOverdrag = min(max(overdrag, 0), leadingBuffer)
         return CGRect(
@@ -227,9 +232,10 @@ struct SidebarPresentationMotion {
 
     func progressAndOverdrag(
         for sidebarFrame: CGRect,
-        in bounds: CGRect
+        in bounds: CGRect,
+        leadingSafeAreaInset: CGFloat = 0
     ) -> (progress: CGFloat, overdrag: CGFloat) {
-        let width = sidebarWidth(in: bounds)
+        let width = sidebarWidth(in: bounds, leadingSafeAreaInset: leadingSafeAreaInset)
         let closedX = bounds.minX - presentationOverdrag - width
         let offsetFromClosed = sidebarFrame.minX - closedX
         if offsetFromClosed <= width {
@@ -249,9 +255,15 @@ struct SidebarPresentationMotion {
         overdrag: CGFloat = 0,
         sidebarView: UIView,
         dimmingView: UIView,
-        in bounds: CGRect
+        in bounds: CGRect,
+        leadingSafeAreaInset: CGFloat = 0
     ) {
-        sidebarView.frame = sidebarFrame(progress: progress, overdrag: overdrag, in: bounds)
+        sidebarView.frame = sidebarFrame(
+            progress: progress,
+            overdrag: overdrag,
+            in: bounds,
+            leadingSafeAreaInset: leadingSafeAreaInset
+        )
         dimmingView.frame = bounds
         dimmingView.alpha = min(max(progress, 0), 1)
     }
