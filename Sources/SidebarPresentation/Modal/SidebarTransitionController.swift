@@ -7,10 +7,12 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
     let sidebarWidth: CGFloat
     var animator: SidebarTransitionAnimator? = nil
     var interactiveTransition: UIPercentDrivenInteractiveTransition? = nil
+    private let motion: SidebarPresentationMotion
     private var overdragAnimator: UIViewPropertyAnimator? = nil
 
     public init(sidebarWidth: CGFloat = SidebarTransitionController.defaultSidebarWidth) {
         self.sidebarWidth = sidebarWidth
+        motion = SidebarPresentationMotion(sidebarWidth: sidebarWidth)
     }
 
     public func animationController(
@@ -119,33 +121,27 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
             interactiveTransition.timingCurve =
                 SidebarPresentationMotion.presentationSpringTimingParameters(
                     remainingDistance: remainingDistance,
-                    velocity: velocity
+                    velocity: velocity,
+                    maxOverdrag: motion.presentationOverdrag
                 )
             interactiveTransition.finish()
             return
         }
 
-        let remainingDistance = -toView.transform.tx
-        let settleAnimator: UIViewPropertyAnimator
-        if let springTiming = SidebarPresentationMotion.presentationSpringTimingParameters(
-            remainingDistance: remainingDistance,
-            velocity: velocity
-        ) {
-            settleAnimator = UIViewPropertyAnimator(duration: 0, timingParameters: springTiming)
-        } else {
-            let settleDuration = SidebarPresentationMotion.overdragSettleDuration(
-                for: toView.transform.tx
+        let settleAnimator = motion.makePresentationSettleAnimator(
+            remainingDistance: -toView.transform.tx,
+            velocity: velocity,
+            fallbackDuration: SidebarPresentationMotion.overdragSettleDuration(
+                for: toView.transform.tx,
+                maxOverdrag: motion.presentationOverdrag
             )
-            settleAnimator = UIViewPropertyAnimator(
-                duration: settleDuration,
-                curve: SidebarPresentationMotion.animationCurve
-            )
-        }
+        )
         settleAnimator.addAnimations {
             toView.transform = .identity
         }
-        settleAnimator.addCompletion { [weak self, weak interactiveTransition] _ in
+        settleAnimator.addCompletion { [weak self, weak interactiveTransition, weak toView] _ in
             self?.overdragAnimator = nil
+            toView?.superview?.setNeedsLayout()
             interactiveTransition?.finish()
         }
         overdragAnimator = settleAnimator
@@ -153,20 +149,26 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
     }
 
     func cancelInteractivePresentation() {
-        overdragAnimator?.stopAnimation(true)
-        overdragAnimator = nil
+        guard overdragAnimator == nil else { return }
 
         if let toView = animator?.preparedToView, toView.transform != .identity {
             let settleDuration = SidebarPresentationMotion.overdragSettleDuration(
-                for: toView.transform.tx
+                for: toView.transform.tx,
+                maxOverdrag: motion.presentationOverdrag
             )
-            UIView.animate(
-                withDuration: settleDuration,
-                delay: 0,
-                options: [.curveEaseOut]
+            let cancelAnimator = UIViewPropertyAnimator(
+                duration: settleDuration,
+                curve: SidebarPresentationMotion.animationCurve
             ) {
                 toView.transform = .identity
             }
+            cancelAnimator.addCompletion { [weak self, weak cancelAnimator] _ in
+                if self?.overdragAnimator === cancelAnimator {
+                    self?.overdragAnimator = nil
+                }
+            }
+            overdragAnimator = cancelAnimator
+            cancelAnimator.startAnimation()
         }
         interactiveTransition?.cancel()
     }
@@ -174,7 +176,7 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
     private func effectiveSidebarWidth(in referenceView: UIView?) -> CGFloat {
         let bounds = animator?.preparedToView?.superview?.bounds ?? referenceView?.bounds ?? .zero
         guard bounds.width > 0 else { return sidebarWidth }
-        return SidebarPresentationMotion(sidebarWidth: sidebarWidth).sidebarWidth(in: bounds)
+        return motion.sidebarWidth(in: bounds)
     }
 
     private func handleDismissGesture(

@@ -60,7 +60,7 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
     }
 
     public func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {
-        guard !isVisible else { return }
+        guard !isVisible, embeddedViewController?.isAnimatingToVisible != true else { return }
 
         switch gesture.state {
         case .began:

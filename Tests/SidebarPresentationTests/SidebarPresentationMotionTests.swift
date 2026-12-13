@@ -128,6 +128,66 @@ struct SidebarPresentationMotionTests {
         )
     }
 
+    @Test("Overdrag settle clamps negative velocity and handles critical/overdamped overshoot")
+    func springEdgeCases() {
+        let maxOvershoot =
+            SidebarPresentationMotion.maxPresentationOverdrag
+            - SidebarPresentationMotion.springOvershootSafetyMargin
+
+        #expect(
+            SidebarPresentationMotion.clampedSpringVelocity(
+                damping: SidebarPresentationMotion.springDamping,
+                initialOffset: 4,
+                velocity: -2000,
+                maxOvershoot: maxOvershoot
+            ) == 0
+        )
+
+        let criticalDamping = 2 * sqrt(
+            SidebarPresentationMotion.springStiffness * SidebarPresentationMotion.springMass
+        )
+        let criticalOvershoot = SidebarPresentationMotion.springOvershoot(
+            damping: criticalDamping,
+            initialOffset: -10,
+            velocity: 5000
+        )
+        #expect(criticalOvershoot > 50)
+
+        let overdampedOvershoot = SidebarPresentationMotion.springOvershoot(
+            damping: criticalDamping * 1.4,
+            initialOffset: -10,
+            velocity: 5000
+        )
+        #expect(overdampedOvershoot > 30)
+
+        #expect(
+            SidebarPresentationMotion.presentationSpringTimingParameters(
+                remainingDistance: 160,
+                velocity: .nan
+            ) == nil
+        )
+        #expect(
+            SidebarPresentationMotion.presentationSpringTimingParameters(
+                remainingDistance: 160,
+                velocity: .infinity
+            ) == nil
+        )
+        #expect(
+            SidebarPresentationMotion.presentationSpringTimingParameters(
+                remainingDistance: 160,
+                velocity: 800,
+                maxOverdrag: 0
+            ) == nil
+        )
+        #expect(
+            SidebarPresentationMotion.presentationSpringTimingParameters(
+                remainingDistance: 160,
+                velocity: 800,
+                maxOverdrag: SidebarPresentationMotion.springOvershootSafetyMargin
+            ) == nil
+        )
+    }
+
     @Test("Dismissal progress uses the reverse horizontal direction")
     func dismissalProgress() {
         #expect(
@@ -165,6 +225,13 @@ struct SidebarPresentationMotionTests {
             motion.sidebarFrame(progress: 1, overdrag: 50, in: bounds)
                 == CGRect(x: 0, y: 0, width: 340, height: 600)
         )
+
+        let narrowBounds = CGRect(x: 0, y: 0, width: 200, height: 600)
+        #expect(
+            motion.sidebarFrame(progress: 1, in: narrowBounds)
+                == CGRect(x: -20, y: 0, width: 220, height: 600)
+        )
+        #expect(motion.sidebarWidth(in: CGRect(x: 0, y: 0, width: -50, height: 600)) == 0)
 
         let midState = motion.progressAndOverdrag(
             for: CGRect(x: -180, y: 0, width: 340, height: 600),

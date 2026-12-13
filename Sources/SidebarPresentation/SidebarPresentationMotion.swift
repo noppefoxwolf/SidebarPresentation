@@ -63,6 +63,10 @@ struct SidebarPresentationMotion {
         initialOffset: CGFloat,
         velocity: CGFloat
     ) -> CGFloat {
+        guard damping > 0, initialOffset.isFinite, velocity.isFinite else {
+            return .infinity
+        }
+
         let mass = Double(springMass)
         let stiffness = Double(springStiffness)
         let damping = Double(damping)
@@ -70,9 +74,37 @@ struct SidebarPresentationMotion {
         let zeta = damping / (2 * sqrt(stiffness * mass))
         let a = Double(initialOffset)
         let v = Double(velocity)
+        var maxValue = max(0.0, a)
 
-        if zeta >= 1 {
-            return max(0, initialOffset)
+        if abs(zeta - 1) < 1e-6 {
+            let denominator = wn * (v + wn * a)
+            if denominator != 0 {
+                let t = v / denominator
+                if t > 0 {
+                    let value = exp(-wn * t) * (a + (v + wn * a) * t)
+                    maxValue = max(maxValue, value)
+                }
+            }
+            return CGFloat(maxValue)
+        }
+
+        if zeta > 1 {
+            let s = sqrt(zeta * zeta - 1)
+            let r1 = -wn * (zeta - s)
+            let r2 = -wn * (zeta + s)
+            let c1 = (v - r2 * a) / (r1 - r2)
+            let c2 = (r1 * a - v) / (r1 - r2)
+            if c1 * r1 != 0 {
+                let ratio = -(c2 * r2) / (c1 * r1)
+                if ratio > 0 {
+                    let t = log(ratio) / (r1 - r2)
+                    if t > 0 {
+                        let value = c1 * exp(r1 * t) + c2 * exp(r2 * t)
+                        maxValue = max(maxValue, value)
+                    }
+                }
+            }
+            return CGFloat(maxValue)
         }
 
         let wd = wn * sqrt(1 - zeta * zeta)
@@ -81,7 +113,6 @@ struct SidebarPresentationMotion {
         let denominator = wd * a + zeta * wn * b
         let theta = atan2(numerator, denominator)
 
-        var maxValue = max(0.0, a)
         for k in -1...3 {
             let t = (theta + Double(k) * Double.pi) / wd
             guard t > 0 else { continue }
@@ -99,12 +130,7 @@ struct SidebarPresentationMotion {
         velocity: CGFloat,
         maxOvershoot: CGFloat
     ) -> CGFloat {
-        if initialOffset < 0, velocity <= 0 {
-            return 0
-        }
-        guard velocity > 0 else {
-            return velocity
-        }
+        guard velocity.isFinite, velocity > 0 else { return 0 }
         guard springOvershoot(
             damping: damping,
             initialOffset: initialOffset,
@@ -135,7 +161,7 @@ struct SidebarPresentationMotion {
         velocity: CGFloat,
         maxOverdrag: CGFloat = SidebarPresentationMotion.maxPresentationOverdrag
     ) -> UISpringTimingParameters? {
-        guard abs(remainingDistance) >= 1, maxOverdrag > 0 else { return nil }
+        guard abs(remainingDistance) >= 1, velocity.isFinite, maxOverdrag > 0 else { return nil }
 
         let maxOvershoot = max(maxOverdrag - springOvershootSafetyMargin, 0)
         guard maxOvershoot > 0 else { return nil }
@@ -160,8 +186,26 @@ struct SidebarPresentationMotion {
         )
     }
 
+    func makePresentationSettleAnimator(
+        remainingDistance: CGFloat,
+        velocity: CGFloat,
+        fallbackDuration: TimeInterval
+    ) -> UIViewPropertyAnimator {
+        if let springTiming = SidebarPresentationMotion.presentationSpringTimingParameters(
+            remainingDistance: remainingDistance,
+            velocity: velocity,
+            maxOverdrag: presentationOverdrag
+        ) {
+            return UIViewPropertyAnimator(duration: 0, timingParameters: springTiming)
+        }
+        return UIViewPropertyAnimator(
+            duration: fallbackDuration,
+            curve: SidebarPresentationMotion.animationCurve
+        )
+    }
+
     func sidebarWidth(in bounds: CGRect) -> CGFloat {
-        min(max(sidebarWidth, 0), bounds.width)
+        max(min(sidebarWidth, bounds.width), 0)
     }
 
     func sidebarFrame(

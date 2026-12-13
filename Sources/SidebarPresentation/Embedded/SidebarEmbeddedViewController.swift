@@ -20,6 +20,10 @@ final class SidebarEmbeddedViewController: UIViewController {
 
     private(set) var isVisible = false
 
+    var isAnimatingToVisible: Bool {
+        presentationAnimator?.isRunning == true && animationTargetProgress > 0.5
+    }
+
     init(sidebarViewController: UIViewController, sidebarWidth: CGFloat) {
         self.sidebarViewController = sidebarViewController
         self.sidebarWidth = sidebarWidth
@@ -172,25 +176,24 @@ final class SidebarEmbeddedViewController: UIViewController {
         startOverdrag: CGFloat,
         interactiveVelocity: CGFloat?
     ) -> UIViewPropertyAnimator {
-        if targetProgress == 1, let interactiveVelocity {
-            let remainingDistance = (1 - startProgress) * effectiveSidebarWidth - startOverdrag
-            if let springTiming = SidebarPresentationMotion.presentationSpringTimingParameters(
-                remainingDistance: remainingDistance,
-                velocity: interactiveVelocity,
-                maxOverdrag: motion.presentationOverdrag
-            ) {
-                return UIViewPropertyAnimator(duration: 0, timingParameters: springTiming)
-            }
-        }
-
-        let duration = abs(startProgress - targetProgress) < 0.001
+        let fallbackDuration = abs(startProgress - targetProgress) < 0.001
             ? SidebarPresentationMotion.overdragSettleDuration(
                 for: startOverdrag,
                 maxOverdrag: motion.presentationOverdrag
             )
             : SidebarPresentationMotion.animationDuration
+
+        if targetProgress == 1, let interactiveVelocity {
+            let remainingDistance = (1 - startProgress) * effectiveSidebarWidth - startOverdrag
+            return motion.makePresentationSettleAnimator(
+                remainingDistance: remainingDistance,
+                velocity: interactiveVelocity,
+                fallbackDuration: fallbackDuration
+            )
+        }
+
         return UIViewPropertyAnimator(
-            duration: duration,
+            duration: fallbackDuration,
             curve: SidebarPresentationMotion.animationCurve
         )
     }
