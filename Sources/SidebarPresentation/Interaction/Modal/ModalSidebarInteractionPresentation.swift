@@ -42,13 +42,15 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
 
         case .changed:
             transitionController?.updateInteractivePresentation(
-                translation: gesture.translation(in: gesture.view).x
+                translation: gesture.translation(in: gesture.view).x,
+                in: gesture.view
             )
 
         case .ended:
             transitionController?.finishInteractivePresentation(
                 velocity: gesture.velocity(in: gesture.view).x,
-                translation: gesture.translation(in: gesture.view).x
+                translation: gesture.translation(in: gesture.view).x,
+                in: gesture.view
             )
 
         case .cancelled, .failed:

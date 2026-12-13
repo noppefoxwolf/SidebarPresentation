@@ -50,6 +50,17 @@ struct SidebarPresentationMotionTests {
         #expect(largeDrag < SidebarPresentationMotion.maxPresentationOverdrag)
     }
 
+    @Test("Overdrag settle duration scales smoothly up to max overdrag")
+    func overdragSettleDuration() {
+        #expect(SidebarPresentationMotion.overdragSettleDuration(for: 0) == 0)
+
+        let smallDuration = SidebarPresentationMotion.overdragSettleDuration(for: 2)
+        let fullDuration = SidebarPresentationMotion.overdragSettleDuration(for: 20)
+        #expect(smallDuration > 0)
+        #expect(smallDuration < fullDuration)
+        #expect(fullDuration <= SidebarPresentationMotion.animationDuration)
+    }
+
     @Test("Dismissal progress uses the reverse horizontal direction")
     func dismissalProgress() {
         #expect(

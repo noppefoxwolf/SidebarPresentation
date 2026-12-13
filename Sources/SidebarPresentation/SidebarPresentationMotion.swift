@@ -18,6 +18,17 @@ struct SidebarPresentationMotion {
         self.presentationOverdrag = max(presentationOverdrag, 0)
     }
 
+    static func overdragSettleDuration(
+        for overdrag: CGFloat,
+        maxOverdrag: CGFloat = SidebarPresentationMotion.maxPresentationOverdrag
+    ) -> TimeInterval {
+        let magnitude = abs(overdrag)
+        guard magnitude > 0, maxOverdrag > 0 else { return 0 }
+
+        let ratio = min(magnitude / maxOverdrag, 1)
+        return 0.12 + 0.13 * TimeInterval(ratio)
+    }
+
     func sidebarWidth(in bounds: CGRect) -> CGFloat {
         min(max(sidebarWidth, 0), bounds.width)
     }

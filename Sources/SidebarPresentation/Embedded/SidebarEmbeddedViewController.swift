@@ -108,8 +108,9 @@ final class SidebarEmbeddedViewController: UIViewController {
         removeFromParent()
     }
 
-    private var effectiveSidebarWidth: CGFloat {
-        motion.sidebarWidth(in: view.bounds)
+    var effectiveSidebarWidth: CGFloat {
+        guard isViewLoaded, view.bounds.width > 0 else { return sidebarWidth }
+        return motion.sidebarWidth(in: view.bounds)
     }
 
     private func animate(to targetProgress: CGFloat, animated: Bool) {
@@ -119,9 +120,8 @@ final class SidebarEmbeddedViewController: UIViewController {
         let targetProgress = min(max(targetProgress, 0), 1)
         let startProgress = presentationProgress
         let startOverdrag = presentationOverdrag
-        if !animated
-            || (abs(startProgress - targetProgress) < 0.001 && abs(startOverdrag) < 0.001)
-        {
+        let progressDelta = abs(startProgress - targetProgress)
+        if !animated || (progressDelta < 0.001 && abs(startOverdrag) < 0.001) {
             presentationProgress = targetProgress
             presentationOverdrag = 0
             isVisible = targetProgress > 0.5
@@ -135,8 +135,15 @@ final class SidebarEmbeddedViewController: UIViewController {
         animationStartOverdrag = startOverdrag
         animationTargetProgress = targetProgress
 
+        let duration = progressDelta < 0.001
+            ? SidebarPresentationMotion.overdragSettleDuration(
+                for: startOverdrag,
+                maxOverdrag: motion.presentationOverdrag
+            )
+            : SidebarPresentationMotion.animationDuration
+
         let animator = UIViewPropertyAnimator(
-            duration: SidebarPresentationMotion.animationDuration,
+            duration: duration,
             curve: SidebarPresentationMotion.animationCurve
         ) {
             [weak self] in

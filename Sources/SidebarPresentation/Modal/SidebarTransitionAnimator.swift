@@ -140,7 +140,9 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
         toView: UIView,
         isPresenting: Bool
     ) {
-        toView.transform = .identity
+        if isPresenting {
+            toView.transform = .identity
+        }
         let cancelled = transitionContext.transitionWasCancelled
         if cancelled {
             if isPresenting {

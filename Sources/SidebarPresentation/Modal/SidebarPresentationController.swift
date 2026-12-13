@@ -40,7 +40,8 @@ final class SidebarPresentationController: UIPresentationController {
     override func containerViewWillLayoutSubviews() {
         super.containerViewWillLayoutSubviews()
         dimmingView.frame = containerView?.bounds ?? .zero
-        presentedView?.frame = frameOfPresentedViewInContainerView
+        guard let presentedView, presentedView.transform == .identity else { return }
+        presentedView.frame = frameOfPresentedViewInContainerView
     }
 
     override func presentationTransitionWillBegin() {
