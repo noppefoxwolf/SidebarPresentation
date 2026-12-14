@@ -91,9 +91,10 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
             width: width
         )
         interactiveTransition.update(progress)
-        animator?.preparedToView?.transform = overdrag > 0
-            ? CGAffineTransform(translationX: overdrag, y: 0)
-            : .identity
+        animator?.preparedToView?.transform = motion.overdragTransform(
+            overdrag: overdrag,
+            width: width
+        )
     }
 
     func finishInteractivePresentation(
@@ -119,20 +120,19 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
         guard let toView = animator?.preparedToView, toView.transform != .identity else {
             let remainingDistance = (1 - progress) * width
             interactiveTransition.timingCurve =
-                SidebarPresentationMotion.presentationSpringTimingParameters(
+                SidebarPresentationMotion.slideSpringTimingParameters(
                     remainingDistance: remainingDistance,
-                    velocity: velocity,
-                    maxOverdrag: motion.presentationOverdrag
+                    velocity: velocity
                 )
             interactiveTransition.finish()
             return
         }
 
-        let settleAnimator = motion.makePresentationSettleAnimator(
-            remainingDistance: -toView.transform.tx,
-            velocity: velocity,
+        let currentOverdrag = motion.overdrag(for: toView.transform, width: width)
+        let settleAnimator = motion.makeOverdragSettleAnimator(
+            overdrag: currentOverdrag,
             fallbackDuration: SidebarPresentationMotion.overdragSettleDuration(
-                for: toView.transform.tx,
+                for: currentOverdrag,
                 maxOverdrag: motion.presentationOverdrag
             )
         )
@@ -152,8 +152,12 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
         guard overdragAnimator == nil else { return }
 
         if let toView = animator?.preparedToView, toView.transform != .identity {
+            let currentOverdrag = motion.overdrag(
+                for: toView.transform,
+                width: toView.bounds.width
+            )
             let settleDuration = SidebarPresentationMotion.overdragSettleDuration(
-                for: toView.transform.tx,
+                for: currentOverdrag,
                 maxOverdrag: motion.presentationOverdrag
             )
             let cancelAnimator = UIViewPropertyAnimator(

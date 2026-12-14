@@ -10,7 +10,10 @@ struct SidebarPresentationMotion {
     static let springMass: CGFloat = 1
     static let springStiffness: CGFloat = 320
     static let springDamping: CGFloat = 26
-    static let springOvershootSafetyMargin: CGFloat = 0.5
+
+    static var criticalSpringDamping: CGFloat {
+        2 * sqrt(springStiffness * springMass)
+    }
 
     let sidebarWidth: CGFloat
     let presentationOverdrag: CGFloat
@@ -34,167 +37,60 @@ struct SidebarPresentationMotion {
         return 0.12 + 0.13 * TimeInterval(ratio)
     }
 
-    static func springDamping(
-        forRemainingDistance remainingDistance: CGFloat,
-        maxOvershoot: CGFloat
-    ) -> CGFloat {
-        let baseDamping = springDamping
-        guard remainingDistance > 0, maxOvershoot > 0 else { return baseDamping }
-
-        if springOvershoot(
-            damping: baseDamping,
-            initialOffset: -remainingDistance,
-            velocity: 0
-        ) <= maxOvershoot {
-            return baseDamping
-        }
-
-        let ratio = remainingDistance / maxOvershoot
-        guard ratio > 1 else { return baseDamping }
-
-        let logRatio = log(Double(ratio))
-        let requiredZeta = logRatio / sqrt(Double.pi * Double.pi + logRatio * logRatio)
-        let criticalDamping = 2 * sqrt(Double(springStiffness * springMass))
-        return max(baseDamping, CGFloat(requiredZeta * criticalDamping))
-    }
-
-    static func springOvershoot(
-        damping: CGFloat = springDamping,
-        initialOffset: CGFloat,
-        velocity: CGFloat
-    ) -> CGFloat {
-        guard damping > 0, initialOffset.isFinite, velocity.isFinite else {
-            return .infinity
-        }
-
-        let mass = Double(springMass)
-        let stiffness = Double(springStiffness)
-        let damping = Double(damping)
-        let wn = sqrt(stiffness / mass)
-        let zeta = damping / (2 * sqrt(stiffness * mass))
-        let a = Double(initialOffset)
-        let v = Double(velocity)
-        var maxValue = max(0.0, a)
-
-        if abs(zeta - 1) < 1e-6 {
-            let denominator = wn * (v + wn * a)
-            if denominator != 0 {
-                let t = v / denominator
-                if t > 0 {
-                    let value = exp(-wn * t) * (a + (v + wn * a) * t)
-                    maxValue = max(maxValue, value)
-                }
-            }
-            return CGFloat(maxValue)
-        }
-
-        if zeta > 1 {
-            let s = sqrt(zeta * zeta - 1)
-            let r1 = -wn * (zeta - s)
-            let r2 = -wn * (zeta + s)
-            let c1 = (v - r2 * a) / (r1 - r2)
-            let c2 = (r1 * a - v) / (r1 - r2)
-            if c1 * r1 != 0 {
-                let ratio = -(c2 * r2) / (c1 * r1)
-                if ratio > 0 {
-                    let t = log(ratio) / (r1 - r2)
-                    if t > 0 {
-                        let value = c1 * exp(r1 * t) + c2 * exp(r2 * t)
-                        maxValue = max(maxValue, value)
-                    }
-                }
-            }
-            return CGFloat(maxValue)
-        }
-
-        let wd = wn * sqrt(1 - zeta * zeta)
-        let b = (v + zeta * wn * a) / wd
-        let numerator = wd * b - zeta * wn * a
-        let denominator = wd * a + zeta * wn * b
-        let theta = atan2(numerator, denominator)
-
-        for k in -1...3 {
-            let t = (theta + Double(k) * Double.pi) / wd
-            guard t > 0 else { continue }
-            let value = exp(-zeta * wn * t) * (a * cos(wd * t) + b * sin(wd * t))
-            if value > maxValue {
-                maxValue = value
-            }
-        }
-        return CGFloat(maxValue)
-    }
-
-    static func clampedSpringVelocity(
-        damping: CGFloat,
-        initialOffset: CGFloat,
-        velocity: CGFloat,
-        maxOvershoot: CGFloat
-    ) -> CGFloat {
-        guard velocity.isFinite, velocity > 0 else { return 0 }
-        guard springOvershoot(
-            damping: damping,
-            initialOffset: initialOffset,
-            velocity: velocity
-        ) > maxOvershoot else {
-            return velocity
-        }
-
-        var low: CGFloat = 0
-        var high = velocity
-        for _ in 0..<20 {
-            let mid = (low + high) * 0.5
-            if springOvershoot(
-                damping: damping,
-                initialOffset: initialOffset,
-                velocity: mid
-            ) <= maxOvershoot {
-                low = mid
-            } else {
-                high = mid
-            }
-        }
-        return low
-    }
-
-    static func presentationSpringTimingParameters(
+    static func slideSpringTimingParameters(
         remainingDistance: CGFloat,
-        velocity: CGFloat,
-        maxOverdrag: CGFloat = SidebarPresentationMotion.maxPresentationOverdrag
+        velocity: CGFloat
     ) -> UISpringTimingParameters? {
-        guard abs(remainingDistance) >= 1, velocity.isFinite, maxOverdrag > 0 else { return nil }
+        guard remainingDistance >= 1, velocity.isFinite else { return nil }
 
-        let maxOvershoot = max(maxOverdrag - springOvershootSafetyMargin, 0)
-        guard maxOvershoot > 0 else { return nil }
-
-        let damping = springDamping(
-            forRemainingDistance: remainingDistance,
-            maxOvershoot: maxOvershoot
-        )
-        let initialOffset = -remainingDistance
-        let clampedVelocity = clampedSpringVelocity(
-            damping: damping,
-            initialOffset: initialOffset,
-            velocity: velocity,
-            maxOvershoot: maxOvershoot
-        )
+        let naturalFrequency = sqrt(springStiffness / springMass)
+        let maxNonOvershootingVelocity = naturalFrequency * remainingDistance
+        let clampedVelocity = min(max(velocity, 0), maxNonOvershootingVelocity)
         let relativeVelocity = clampedVelocity / remainingDistance
         return UISpringTimingParameters(
             mass: springMass,
             stiffness: springStiffness,
-            damping: damping,
+            damping: criticalSpringDamping,
             initialVelocity: CGVector(dx: relativeVelocity, dy: 0)
         )
     }
 
-    func makePresentationSettleAnimator(
+    static func overdragSettleSpringTimingParameters(
+        overdrag: CGFloat
+    ) -> UISpringTimingParameters? {
+        guard overdrag >= 1, overdrag.isFinite else { return nil }
+
+        return UISpringTimingParameters(
+            mass: springMass,
+            stiffness: springStiffness,
+            damping: springDamping,
+            initialVelocity: .zero
+        )
+    }
+
+    func makeSlideSettleAnimator(
         remainingDistance: CGFloat,
         velocity: CGFloat,
         fallbackDuration: TimeInterval
     ) -> UIViewPropertyAnimator {
-        if let springTiming = SidebarPresentationMotion.presentationSpringTimingParameters(
+        if let springTiming = SidebarPresentationMotion.slideSpringTimingParameters(
             remainingDistance: remainingDistance,
-            velocity: velocity,
-            maxOverdrag: presentationOverdrag
+            velocity: velocity
+        ) {
+            return UIViewPropertyAnimator(duration: 0, timingParameters: springTiming)
+        }
+        return UIViewPropertyAnimator(
+            duration: fallbackDuration,
+            curve: SidebarPresentationMotion.animationCurve
+        )
+    }
+
+    func makeOverdragSettleAnimator(
+        overdrag: CGFloat,
+        fallbackDuration: TimeInterval
+    ) -> UIViewPropertyAnimator {
+        if let springTiming = SidebarPresentationMotion.overdragSettleSpringTimingParameters(
+            overdrag: overdrag
         ) {
             return UIViewPropertyAnimator(duration: 0, timingParameters: springTiming)
         }
@@ -214,20 +110,37 @@ struct SidebarPresentationMotion {
 
     func sidebarFrame(
         progress: CGFloat,
-        overdrag: CGFloat = 0,
         in bounds: CGRect,
         leadingSafeAreaInset: CGFloat = 0
     ) -> CGRect {
         let progress = min(max(progress, 0), 1)
         let width = sidebarWidth(in: bounds, leadingSafeAreaInset: leadingSafeAreaInset)
-        let leadingBuffer = presentationOverdrag
-        let clampedOverdrag = min(max(overdrag, 0), leadingBuffer)
         return CGRect(
-            x: bounds.minX - leadingBuffer - width + width * progress + clampedOverdrag,
+            x: bounds.minX - width + width * progress,
             y: bounds.minY,
-            width: width + leadingBuffer,
+            width: width,
             height: bounds.height
         )
+    }
+
+    func overdragTransform(
+        overdrag: CGFloat,
+        width: CGFloat
+    ) -> CGAffineTransform {
+        let clampedOverdrag = min(max(overdrag, 0), presentationOverdrag)
+        guard clampedOverdrag > 0, width > 0 else { return .identity }
+
+        let scaleX = (width + clampedOverdrag) / width
+        return CGAffineTransform(translationX: clampedOverdrag * 0.5, y: 0)
+            .scaledBy(x: scaleX, y: 1)
+    }
+
+    func overdrag(
+        for transform: CGAffineTransform,
+        width: CGFloat
+    ) -> CGFloat {
+        guard width > 0, transform.a > 1 else { return 0 }
+        return min(max((transform.a - 1) * width, 0), presentationOverdrag)
     }
 
     func progressAndOverdrag(
@@ -236,17 +149,16 @@ struct SidebarPresentationMotion {
         leadingSafeAreaInset: CGFloat = 0
     ) -> (progress: CGFloat, overdrag: CGFloat) {
         let width = sidebarWidth(in: bounds, leadingSafeAreaInset: leadingSafeAreaInset)
-        let closedX = bounds.minX - presentationOverdrag - width
-        let offsetFromClosed = sidebarFrame.minX - closedX
-        if offsetFromClosed <= width {
+        let visibleTrailing = sidebarFrame.maxX - bounds.minX
+        if visibleTrailing <= width {
             return (
-                progress: min(max(offsetFromClosed / max(width, 1), 0), 1),
+                progress: min(max(visibleTrailing / max(width, 1), 0), 1),
                 overdrag: 0
             )
         }
         return (
             progress: 1,
-            overdrag: min(max(offsetFromClosed - width, 0), presentationOverdrag)
+            overdrag: min(max(visibleTrailing - width, 0), presentationOverdrag)
         )
     }
 
@@ -258,34 +170,19 @@ struct SidebarPresentationMotion {
         in bounds: CGRect,
         leadingSafeAreaInset: CGFloat = 0
     ) {
-        sidebarView.frame = sidebarFrame(
+        let frame = sidebarFrame(
             progress: progress,
-            overdrag: overdrag,
             in: bounds,
             leadingSafeAreaInset: leadingSafeAreaInset
         )
+        let targetBounds = CGRect(origin: sidebarView.bounds.origin, size: frame.size)
+        if sidebarView.bounds != targetBounds {
+            sidebarView.bounds = targetBounds
+        }
+        sidebarView.center = CGPoint(x: frame.midX, y: frame.midY)
+        sidebarView.transform = overdragTransform(overdrag: overdrag, width: frame.width)
         dimmingView.frame = bounds
         dimmingView.alpha = min(max(progress, 0), 1)
-    }
-}
-
-@MainActor
-struct SidebarLeadingSafeAreaAdjustment {
-    private(set) var appliedInset: CGFloat = 0
-
-    mutating func apply(_ inset: CGFloat, to viewController: UIViewController) {
-        let targetInset = max(inset, 0)
-        let delta = targetInset - appliedInset
-        guard delta != 0 else { return }
-
-        var insets = viewController.additionalSafeAreaInsets
-        insets.left += delta
-        viewController.additionalSafeAreaInsets = insets
-        appliedInset = targetInset
-    }
-
-    mutating func reset(from viewController: UIViewController) {
-        apply(0, to: viewController)
     }
 }
 
