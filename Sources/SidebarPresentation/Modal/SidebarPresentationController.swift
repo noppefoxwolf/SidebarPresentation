@@ -5,7 +5,6 @@ final class SidebarPresentationController: UIPresentationController {
     private let motion: SidebarPresentationMotion
     private let dimmingView = DimmingView()
     private let dismissPanGesture = UIPanGestureRecognizer()
-    private var leadingSafeAreaAdjustment = SidebarLeadingSafeAreaAdjustment()
 
     var onDismissGesture: ((UIPanGestureRecognizer) -> Void)?
 
@@ -48,8 +47,6 @@ final class SidebarPresentationController: UIPresentationController {
     override func presentationTransitionWillBegin() {
         guard let containerView else { return }
 
-        leadingSafeAreaAdjustment.apply(motion.presentationOverdrag, to: presentedViewController)
-
         dimmingView.frame = containerView.bounds
         dimmingView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         dimmingView.alpha = 0
@@ -68,7 +65,6 @@ final class SidebarPresentationController: UIPresentationController {
     override func presentationTransitionDidEnd(_ completed: Bool) {
         super.presentationTransitionDidEnd(completed)
         guard completed else {
-            leadingSafeAreaAdjustment.reset(from: presentedViewController)
             dimmingView.removeFromSuperview()
             return
         }
@@ -93,7 +89,6 @@ final class SidebarPresentationController: UIPresentationController {
         super.dismissalTransitionDidEnd(completed)
 
         if completed {
-            leadingSafeAreaAdjustment.reset(from: presentedViewController)
             containerView?.removeGestureRecognizer(dismissPanGesture)
             dimmingView.removeFromSuperview()
         } else {

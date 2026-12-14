@@ -10,7 +10,6 @@ final class SidebarEmbeddedViewController: UIViewController {
     private let dimmingView = DimmingView()
     private let dismissPanGesture = UIPanGestureRecognizer()
     private let motion: SidebarPresentationMotion
-    private var leadingSafeAreaAdjustment = SidebarLeadingSafeAreaAdjustment()
     private var presentationAnimator: UIViewPropertyAnimator?
     private var animationStartProgress: CGFloat = 0
     private var animationStartOverdrag: CGFloat = 0
@@ -47,8 +46,6 @@ final class SidebarEmbeddedViewController: UIViewController {
                 self?.hide(animated: true)
             }
         )
-
-        leadingSafeAreaAdjustment.apply(motion.presentationOverdrag, to: sidebarViewController)
 
         addChild(sidebarViewController)
         view.addSubview(dimmingView)
@@ -107,7 +104,7 @@ final class SidebarEmbeddedViewController: UIViewController {
 
     func detachFromParent() {
         stopPresentationAnimator()
-        leadingSafeAreaAdjustment.reset(from: sidebarViewController)
+        sidebarViewController.view.transform = .identity
 
         sidebarViewController.willMove(toParent: nil)
         sidebarViewController.view.removeFromSuperview()
@@ -192,13 +189,21 @@ final class SidebarEmbeddedViewController: UIViewController {
             )
             : SidebarPresentationMotion.animationDuration
 
-        if targetProgress == 1, let interactiveVelocity {
-            let remainingDistance = (1 - startProgress) * effectiveSidebarWidth - startOverdrag
-            return motion.makePresentationSettleAnimator(
-                remainingDistance: remainingDistance,
-                velocity: interactiveVelocity,
-                fallbackDuration: fallbackDuration
-            )
+        if targetProgress == 1 {
+            if startOverdrag > 0 {
+                return motion.makeOverdragSettleAnimator(
+                    overdrag: startOverdrag,
+                    fallbackDuration: fallbackDuration
+                )
+            }
+            if let interactiveVelocity {
+                let remainingDistance = (1 - startProgress) * effectiveSidebarWidth
+                return motion.makeSlideSettleAnimator(
+                    remainingDistance: remainingDistance,
+                    velocity: interactiveVelocity,
+                    fallbackDuration: fallbackDuration
+                )
+            }
         }
 
         return UIViewPropertyAnimator(

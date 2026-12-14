@@ -63,19 +63,21 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
         let animator = UIViewPropertyAnimator(
             duration: duration,
             curve: curve
-        ) {
+        ) { [weak self] in
             if isPresenting {
-                views.toView.frame = motion.sidebarFrame(
+                let targetFrame = motion.sidebarFrame(
                     progress: 1,
                     in: containerBounds,
                     leadingSafeAreaInset: leadingSafeAreaInset
                 )
+                self?.applyLayout(targetFrame, to: views.toView)
             } else {
-                views.fromView.frame = motion.sidebarFrame(
+                let targetFrame = motion.sidebarFrame(
                     progress: 0,
                     in: containerBounds,
                     leadingSafeAreaInset: leadingSafeAreaInset
                 )
+                self?.applyLayout(targetFrame, to: views.fromView)
             }
         }
         animator.addCompletion { [weak self] (_: UIViewAnimatingPosition) in
@@ -128,18 +130,28 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
                 containerView.addSubview(toView)
             }
             toView.transform = .identity
-            toView.frame = motion.sidebarFrame(
+            let initialFrame = motion.sidebarFrame(
                 progress: 0,
                 in: containerView.bounds,
                 leadingSafeAreaInset: containerView.safeAreaInsets.left
             )
+            applyLayout(initialFrame, to: toView)
         } else {
-            fromView.frame = transitionContext.initialFrame(for: fromViewController)
+            fromView.transform = .identity
+            applyLayout(transitionContext.initialFrame(for: fromViewController), to: fromView)
         }
 
         preparedFromView = fromView
         preparedToView = toView
         return (fromView, toView)
+    }
+
+    private func applyLayout(_ frame: CGRect, to view: UIView) {
+        let targetBounds = CGRect(origin: view.bounds.origin, size: frame.size)
+        if view.bounds != targetBounds {
+            view.bounds = targetBounds
+        }
+        view.center = CGPoint(x: frame.midX, y: frame.midY)
     }
 
     private func completeTransition(
@@ -157,11 +169,12 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
                 toView.removeFromSuperview()
             } else {
                 let containerView = transitionContext.containerView
-                fromView.frame = motion.sidebarFrame(
+                let restoredFrame = motion.sidebarFrame(
                     progress: 1,
                     in: containerView.bounds,
                     leadingSafeAreaInset: containerView.safeAreaInsets.left
                 )
+                applyLayout(restoredFrame, to: fromView)
             }
         } else if !isPresenting {
             fromView.removeFromSuperview()
