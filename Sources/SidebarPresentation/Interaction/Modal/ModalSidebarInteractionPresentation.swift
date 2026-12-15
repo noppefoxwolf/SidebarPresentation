@@ -4,26 +4,37 @@ import UIKit
 public final class ModalSidebarInteractionPresentation: SidebarInteractionPresentation {
     private var transitionController: SidebarTransitionController?
     private weak var presentedViewController: UIViewController?
+    private var isTrackingPresentPan = false
 
     public var isVisible: Bool {
-        guard let presentedViewController else { return false }
-        return presentedViewController.presentingViewController != nil
-            && !presentedViewController.isBeingDismissed
+        guard !isTrackingPresentPan else { return false }
+        guard let presentedViewController,
+            presentedViewController.presentingViewController != nil
+        else {
+            return false
+        }
+        if let transitionController, transitionController.isTransitioning {
+            return transitionController.isTargetingVisible
+        }
+        return !presentedViewController.isBeingDismissed
+    }
+
+    public var isTransitioning: Bool {
+        guard !isTrackingPresentPan else { return false }
+        return transitionController?.isTransitioning == true
+            || presentedViewController?.isBeingPresented == true
+            || presentedViewController?.isBeingDismissed == true
     }
 
     public func present(from interaction: SidebarInteraction, isInteractive: Bool) {
-        if let presented = presentedViewController, presented.isBeingDismissed {
-            guard !isInteractive, let coordinator = presented.transitionCoordinator else {
-                return
-            }
-            coordinator.animate(alongsideTransition: nil) { [weak self, weak interaction] context in
-                guard !context.isCancelled, let self, let interaction else { return }
-                self.present(from: interaction, isInteractive: false)
-            }
+        if !isInteractive, transitionController?.interruptToPresent() == true {
+            interaction.updatePresentGestureState()
             return
         }
 
-        guard !isVisible else { return }
+        if !isInteractive {
+            guard !isVisible, !isTransitioning else { return }
+        }
         guard let parent = interaction.delegate?.viewController(for: interaction) else { return }
         guard let viewController = interaction.delegate?.sidebarInteraction(
             interaction,
@@ -35,8 +46,15 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
         let controller = SidebarTransitionController(
             sidebarWidth: sidebarWidth(for: viewController, interaction: interaction)
         )
+        controller.onTransitionStateChanged = { [weak interaction] in
+            interaction?.updatePresentGestureState()
+        }
+        controller.canPresent = { [weak interaction] in
+            interaction?.shouldBeginPresentPanGesture() ?? false
+        }
         if isInteractive {
             controller.interactiveTransition = UIPercentDrivenInteractiveTransition()
+            controller.isTrackingInteractivePresentation = true
         }
         viewController.modalPresentationStyle = .custom
         viewController.transitioningDelegate = controller
@@ -44,43 +62,60 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
         transitionController = controller
         presentedViewController = viewController
         parent.present(viewController, animated: true)
+        interaction.updatePresentGestureState()
     }
 
-    public func dismiss(from _: SidebarInteraction, animated: Bool) {
-        guard let presented = presentedViewController else { return }
-        if presented.isBeingPresented, let coordinator = presented.transitionCoordinator {
-            coordinator.animate(alongsideTransition: nil) { context in
-                guard !context.isCancelled else { return }
-                presented.dismiss(animated: animated)
-            }
-        } else {
-            presented.dismiss(animated: animated)
+    public func dismiss(from interaction: SidebarInteraction, animated: Bool) {
+        isTrackingPresentPan = false
+        transitionController?.isTrackingInteractivePresentation = false
+        if animated, transitionController?.interruptToDismiss() == true {
+            interaction.updatePresentGestureState()
+            return
         }
+        presentedViewController?.dismiss(animated: animated)
+        interaction.updatePresentGestureState()
     }
 
     public func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {
         switch gesture.state {
         case .began:
-            if transitionController?.interactiveTransition == nil {
-                present(from: interaction, isInteractive: true)
-                transitionController?.interactiveTransition?.completionCurve = .easeOut
+            guard !isVisible, !isTransitioning, transitionController?.interactiveTransition == nil
+            else {
+                return
             }
+            isTrackingPresentPan = true
+            present(from: interaction, isInteractive: true)
+            if transitionController?.interactiveTransition == nil {
+                isTrackingPresentPan = false
+                interaction.updatePresentGestureState()
+                return
+            }
+            transitionController?.interactiveTransition?.completionCurve = .easeOut
 
         case .changed:
+            guard isTrackingPresentPan else { return }
             transitionController?.updateInteractivePresentation(
                 translation: gesture.translation(in: gesture.view).x,
                 in: gesture.view
             )
 
         case .ended:
+            guard isTrackingPresentPan else { return }
+            isTrackingPresentPan = false
+            transitionController?.isTrackingInteractivePresentation = false
             transitionController?.finishInteractivePresentation(
                 velocity: gesture.velocity(in: gesture.view).x,
                 translation: gesture.translation(in: gesture.view).x,
                 in: gesture.view
             )
+            interaction.updatePresentGestureState()
 
         case .cancelled, .failed:
+            guard isTrackingPresentPan else { return }
+            isTrackingPresentPan = false
+            transitionController?.isTrackingInteractivePresentation = false
             transitionController?.cancelInteractivePresentation()
+            interaction.updatePresentGestureState()
 
         default:
             break

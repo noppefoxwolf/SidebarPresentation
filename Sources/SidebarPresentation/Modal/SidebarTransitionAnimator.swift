@@ -9,8 +9,16 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
 
     private var transitionAnimator: UIViewPropertyAnimator?
     private var preparedTransitionID: ObjectIdentifier?
-    private weak var preparedFromView: UIView?
+    private(set) weak var preparedFromView: UIView?
     private(set) weak var preparedToView: UIView?
+
+    var activeAnimator: UIViewPropertyAnimator? {
+        transitionAnimator
+    }
+
+    var activeSidebarView: UIView? {
+        isPresenting ? preparedToView : preparedFromView
+    }
 
     init(sidebarWidth: CGFloat) {
         motion = SidebarPresentationMotion(sidebarWidth: sidebarWidth)
@@ -80,13 +88,14 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
                 self?.applyLayout(targetFrame, to: views.fromView)
             }
         }
-        animator.addCompletion { [weak self] (_: UIViewAnimatingPosition) in
+        animator.addCompletion { [weak self] (position: UIViewAnimatingPosition) in
             self?
                 .completeTransition(
                     transitionContext,
                     fromView: views.fromView,
                     toView: views.toView,
-                    isPresenting: isPresenting
+                    isPresenting: isPresenting,
+                    position: position
                 )
         }
         transitionAnimator = animator
@@ -158,12 +167,15 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
         _ transitionContext: any UIViewControllerContextTransitioning,
         fromView: UIView,
         toView: UIView,
-        isPresenting: Bool
+        isPresenting: Bool,
+        position: UIViewAnimatingPosition
     ) {
         if isPresenting {
             toView.transform = .identity
+        } else {
+            fromView.transform = .identity
         }
-        let cancelled = transitionContext.transitionWasCancelled
+        let cancelled = transitionContext.transitionWasCancelled || position == .start
         if cancelled {
             if isPresenting {
                 toView.removeFromSuperview()

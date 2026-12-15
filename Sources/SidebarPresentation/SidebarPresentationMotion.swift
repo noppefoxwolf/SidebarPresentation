@@ -188,6 +188,8 @@ struct SidebarPresentationMotion {
 
 @MainActor
 enum SidebarGestureMetrics {
+    static let flickVelocityThreshold: CGFloat = 100
+
     static func presentationProgress(translation: CGFloat, width: CGFloat) -> CGFloat {
         min(max(translation / max(width, 1), 0), 1)
     }
@@ -213,20 +215,33 @@ enum SidebarGestureMetrics {
         let clampedMaxOverdrag = max(maxOverdrag, 0)
         let clampedOverdrag = max(overdrag, 0)
         guard clampedMaxOverdrag > 0, clampedOverdrag > 0 else { return 0 }
-        guard clampedOverdrag < clampedMaxOverdrag else { return clampedMaxOverdrag * 100 }
 
-        return clampedOverdrag * clampedMaxOverdrag / (clampedMaxOverdrag - clampedOverdrag)
+        let maxExcess = clampedMaxOverdrag * 10
+        guard clampedOverdrag < clampedMaxOverdrag else { return maxExcess }
+
+        let excess = clampedOverdrag * clampedMaxOverdrag / (clampedMaxOverdrag - clampedOverdrag)
+        return min(excess, maxExcess)
     }
 
     static func dismissalProgress(translation: CGFloat, width: CGFloat) -> CGFloat {
         min(max(-translation / max(width, 1), 0), 1)
     }
 
+    static func shouldPresent(velocity: CGFloat, progress: CGFloat) -> Bool {
+        if velocity > flickVelocityThreshold {
+            return true
+        }
+        if velocity < -flickVelocityThreshold {
+            return false
+        }
+        return progress >= SidebarPresentationMotion.completionThreshold
+    }
+
     static func shouldFinishPresentation(velocity: CGFloat, progress: CGFloat) -> Bool {
-        velocity > 0 || progress >= SidebarPresentationMotion.completionThreshold
+        shouldPresent(velocity: velocity, progress: progress)
     }
 
     static func shouldFinishDismissal(velocity: CGFloat, progress: CGFloat) -> Bool {
-        velocity < 0 || progress >= SidebarPresentationMotion.completionThreshold
+        !shouldPresent(velocity: velocity, progress: 1 - progress)
     }
 }

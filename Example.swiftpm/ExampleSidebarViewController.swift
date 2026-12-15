@@ -39,6 +39,12 @@ class ExampleSidebarViewController: UIViewController {
 
 @MainActor
 final class PlainViewController: ExampleSidebarViewController {
+    private let presentationModeControl = UISegmentedControl(
+        items: ExamplePresentationMode.allCases.map(\.title)
+    )
+    private let detailLabel = UILabel()
+    private var settingsObserver: (any NSObjectProtocol)?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "View"
@@ -48,16 +54,26 @@ final class PlainViewController: ExampleSidebarViewController {
         titleLabel.text = "Plain View"
         titleLabel.textAlignment = .center
 
-        let detailLabel = UILabel()
         detailLabel.font = .preferredFont(forTextStyle: .body)
         detailLabel.textColor = .secondaryLabel
-        detailLabel.text = "Swipe right anywhere to open the sidebar."
         detailLabel.textAlignment = .center
         detailLabel.numberOfLines = 0
 
-        let stackView = UIStackView(arrangedSubviews: [titleLabel, detailLabel])
+        presentationModeControl.addTarget(
+            self,
+            action: #selector(presentationModeChanged),
+            for: .valueChanged
+        )
+        syncPresentationMode()
+
+        let stackView = UIStackView(arrangedSubviews: [
+            titleLabel,
+            presentationModeControl,
+            detailLabel,
+        ])
         stackView.axis = .vertical
-        stackView.spacing = 12
+        stackView.spacing = 16
+        stackView.alignment = .center
         view.addSubview(stackView)
         stackView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -65,6 +81,38 @@ final class PlainViewController: ExampleSidebarViewController {
             view.trailingAnchor.constraint(equalTo: stackView.trailingAnchor, constant: 24),
             stackView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         ])
+
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: ExampleSettings.didChangeNotification,
+            object: ExampleSettings.shared,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.syncPresentationMode()
+            }
+        }
+    }
+
+    isolated deinit {
+        if let settingsObserver {
+            NotificationCenter.default.removeObserver(settingsObserver)
+        }
+    }
+
+    private func syncPresentationMode() {
+        let mode = ExampleSettings.shared.presentationMode
+        presentationModeControl.selectedSegmentIndex = mode.rawValue
+        detailLabel.text =
+            "Mode: \(mode.title)\nSwipe right anywhere to open the sidebar, or interrupt mid-animation."
+    }
+
+    @objc
+    private func presentationModeChanged(_ sender: UISegmentedControl) {
+        guard let mode = ExamplePresentationMode(rawValue: sender.selectedSegmentIndex) else {
+            return
+        }
+        ExampleSettings.shared.presentationMode = mode
+        (tabBarController as? ExampleTabBarController)?.updateSidebarSettings()
     }
 }
 

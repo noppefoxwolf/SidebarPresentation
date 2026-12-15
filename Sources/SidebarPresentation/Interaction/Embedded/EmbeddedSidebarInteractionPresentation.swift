@@ -8,6 +8,10 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
         embeddedViewController?.isVisible == true
     }
 
+    public var isTransitioning: Bool {
+        embeddedViewController?.isTransitioning == true
+    }
+
     public func present(from interaction: SidebarInteraction, isInteractive: Bool) {
         guard let parent = interaction.delegate?.viewController(for: interaction) else { return }
 
@@ -36,8 +40,11 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
             sidebarViewController: viewController,
             sidebarWidth: sidebarWidth(for: viewController, interaction: interaction)
         )
-        embedded.onVisibilityChanged = { [weak interaction] _ in
+        embedded.onStateChanged = { [weak interaction] in
             interaction?.updatePresentGestureState()
+        }
+        embedded.canPresent = { [weak interaction] in
+            interaction?.shouldBeginPresentPanGesture() ?? false
         }
 
         parent.addChild(embedded)
@@ -60,10 +67,9 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
     }
 
     public func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {
-        guard !isVisible, embeddedViewController?.isAnimatingToVisible != true else { return }
-
         switch gesture.state {
         case .began:
+            guard !isVisible, !isTransitioning else { return }
             present(from: interaction, isInteractive: true)
 
         case .changed:

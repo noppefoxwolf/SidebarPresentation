@@ -7,6 +7,7 @@ final class SidebarPresentationController: UIPresentationController {
     private let dismissPanGesture = UIPanGestureRecognizer()
 
     var onDismissGesture: ((UIPanGestureRecognizer) -> Void)?
+    var onDimmingViewTap: (() -> Void)?
 
     init(
         presentedViewController: UIViewController,
@@ -22,17 +23,11 @@ final class SidebarPresentationController: UIPresentationController {
 
         dismissPanGesture.addTarget(self, action: #selector(onDismissPan))
         dimmingView.addInteraction(
-            TapActionInteraction(action: { [weak presentedViewController] in
-                guard let presentedViewController else { return }
-                if presentedViewController.isBeingPresented,
-                    let coordinator = presentedViewController.transitionCoordinator
-                {
-                    coordinator.animate(alongsideTransition: nil) { context in
-                        guard !context.isCancelled else { return }
-                        presentedViewController.dismiss(animated: true)
-                    }
+            TapActionInteraction(action: { [weak self, weak presentedViewController] in
+                if let onDimmingViewTap = self?.onDimmingViewTap {
+                    onDimmingViewTap()
                 } else {
-                    presentedViewController.dismiss(animated: true)
+                    presentedViewController?.dismiss(animated: true)
                 }
             })
         )
@@ -61,6 +56,7 @@ final class SidebarPresentationController: UIPresentationController {
         dimmingView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         dimmingView.alpha = 0
         containerView.insertSubview(dimmingView, at: 0)
+        containerView.addGestureRecognizer(dismissPanGesture)
 
         guard let coordinator = presentedViewController.transitionCoordinator else {
             dimmingView.alpha = 1
@@ -75,11 +71,10 @@ final class SidebarPresentationController: UIPresentationController {
     override func presentationTransitionDidEnd(_ completed: Bool) {
         super.presentationTransitionDidEnd(completed)
         guard completed else {
+            containerView?.removeGestureRecognizer(dismissPanGesture)
             dimmingView.removeFromSuperview()
             return
         }
-
-        containerView?.addGestureRecognizer(dismissPanGesture)
     }
 
     override func dismissalTransitionWillBegin() {

@@ -76,6 +76,7 @@ open class SidebarInteraction: NSObject, UIInteraction {
     }
 
     func updatePresentGestureState() {
-        presentPanGesture.isEnabled = keepsPresentPanGestureEnabled && !presentation.isVisible
+        presentPanGesture.isEnabled =
+            keepsPresentPanGestureEnabled && !presentation.isVisible && !presentation.isTransitioning
     }
 }
