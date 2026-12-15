@@ -2,63 +2,38 @@ import SidebarPresentation
 import UIKit
 
 @MainActor
-final class AlternativeSidebarInteraction: SidebarInteraction {
+final class AlternativeSidebarInteraction: NSObject, SidebarInteractionDelegate,
+    AlternativeSidebarViewControllerDelegate
+{
     private static let nativeSidebarWidth: CGFloat = 280
 
-    private final class DelegateProxy: NSObject, SidebarInteractionDelegate,
-        AlternativeSidebarViewControllerDelegate
-    {
-        weak var owner: AlternativeSidebarInteraction?
-
-        func sidebarInteraction(
-            _ interaction: SidebarInteraction,
-            widthForSidebar sidebarViewController: UIViewController
-        ) -> CGFloat {
-            AlternativeSidebarInteraction.nativeSidebarWidth
-        }
-
-        func sidebarInteraction(
-            _ interaction: SidebarInteraction,
-            presentingViewControllerFor viewController: UIViewController
-        ) -> UIViewController? {
-            owner?.makeSidebarViewController()
-        }
-
-        func viewController(for interaction: SidebarInteraction) -> UIViewController? {
-            owner?.containerViewController
-        }
-
-        func alternativeSidebarViewController(
-            _ viewController: AlternativeSidebarViewController,
-            didSelect tab: UITab
-        ) {
-            owner?.didSelect(tab: tab)
-        }
-    }
-
-    private let delegateProxy: DelegateProxy
     private weak var containerViewController: AlternativeSidebarController?
     private weak var tabBarController: UITabBarController?
     private weak var presentedSidebarViewController: AlternativeSidebarViewController?
     private var traitChangeRegistration: (any UITraitChangeRegistration)?
-    private var userIsEnabled = true
-    private var isAvailableForInteraction = false
 
-    override var isEnabled: Bool {
-        get {
-            userIsEnabled && isAvailableForInteraction
-        }
-        set {
-            userIsEnabled = newValue
-            super.isEnabled = userIsEnabled && isAvailableForInteraction
+    private(set) lazy var sidebarInteraction = SidebarInteraction(
+        delegate: self,
+        presentationStyle: .embedded
+    )
+
+    var isEnabled: Bool = true {
+        didSet {
+            syncInteractionEnabled()
         }
     }
 
-    override var keepsPresentPanGestureEnabled: Bool {
+    private(set) var isAvailable: Bool = false
+
+    private var isEffectivelyEnabled: Bool {
+        isEnabled && isAvailable
+    }
+
+    private var keepsPresentPanGestureEnabled: Bool {
         if #available(iOS 27.0, *) {
-            return userIsEnabled
+            return isEnabled
         }
-        return isEnabled
+        return isEffectivelyEnabled
     }
 
     var headerContentConfiguration: UIContentConfiguration? {
@@ -81,24 +56,29 @@ final class AlternativeSidebarInteraction: SidebarInteraction {
 
     var isHidden: Bool {
         get {
-            !presentation.isVisible
+            !sidebarInteraction.isVisible
         }
         set {
             if newValue {
-                dismiss()
+                sidebarInteraction.dismiss()
             } else {
-                present()
+                updateAvailability()
+                sidebarInteraction.present()
             }
         }
     }
 
     init(containerViewController: AlternativeSidebarController) {
-        let delegateProxy = DelegateProxy()
-        self.delegateProxy = delegateProxy
         self.containerViewController = containerViewController
         tabBarController = containerViewController.contentTabBarController
-        super.init(delegate: delegateProxy, presentation: .embedded)
-        delegateProxy.owner = self
+        super.init()
+
+        sidebarInteraction.keepsPresentPanGestureEnabledHandler = { [weak self] in
+            self?.keepsPresentPanGestureEnabled ?? false
+        }
+        sidebarInteraction.shouldBeginPresentPanGestureHandler = { [weak self] in
+            self?.shouldBeginPresentPanGesture() ?? false
+        }
 
         traitChangeRegistration = containerViewController.registerForTraitChanges(
             [UITraitHorizontalSizeClass.self],
@@ -114,15 +94,20 @@ final class AlternativeSidebarInteraction: SidebarInteraction {
         }
     }
 
-    override func shouldBeginPresentPanGesture() -> Bool {
+    private func shouldBeginPresentPanGesture() -> Bool {
         updateAvailability()
-        return isEnabled
+        return isEffectivelyEnabled
+    }
+
+    private func syncInteractionEnabled() {
+        sidebarInteraction.isEnabled = isEffectivelyEnabled
     }
 
     @objc
     func updateAvailability() {
         guard let tabBarController else {
-            isEnabled = false
+            isAvailable = false
+            syncInteractionEnabled()
             return
         }
 
@@ -138,11 +123,40 @@ final class AlternativeSidebarInteraction: SidebarInteraction {
             isNativeSidebarVisible = isNativeSidebarAvailable
         }
 
-        isAvailableForInteraction = !isNativeSidebarAvailable
-        super.isEnabled = userIsEnabled && !isNativeSidebarAvailable
+        isAvailable = !isNativeSidebarAvailable
+        syncInteractionEnabled()
         if isNativeSidebarVisible, !isHidden {
-            dismiss(animated: false)
+            sidebarInteraction.dismiss(animated: false)
         }
+    }
+
+    // MARK: - SidebarInteractionDelegate
+
+    func sidebarInteraction(
+        _ interaction: SidebarInteraction,
+        widthForSidebar sidebarViewController: UIViewController
+    ) -> CGFloat {
+        Self.nativeSidebarWidth
+    }
+
+    func sidebarInteraction(
+        _ interaction: SidebarInteraction,
+        sidebarViewControllerFor viewController: UIViewController
+    ) -> UIViewController? {
+        makeSidebarViewController()
+    }
+
+    func viewController(for interaction: SidebarInteraction) -> UIViewController? {
+        containerViewController
+    }
+
+    // MARK: - AlternativeSidebarViewControllerDelegate
+
+    func alternativeSidebarViewController(
+        _ viewController: AlternativeSidebarViewController,
+        didSelect tab: UITab
+    ) {
+        didSelect(tab: tab)
     }
 
     private func makeSidebarViewController() -> UIViewController? {
@@ -155,9 +169,9 @@ final class AlternativeSidebarInteraction: SidebarInteraction {
             footerContentConfiguration: footerContentConfiguration,
             bottomBarView: bottomBarView
         )
-        viewController.delegate = delegateProxy
+        viewController.delegate = self
         viewController.onDismissRequested = { [weak self] in
-            self?.dismiss()
+            self?.sidebarInteraction.dismiss()
         }
         let navigationController = UINavigationController(rootViewController: viewController)
         presentedSidebarViewController = viewController
@@ -171,6 +185,6 @@ final class AlternativeSidebarInteraction: SidebarInteraction {
         }
 
         tabBarController?.selectedTab = tab
-        dismiss()
+        sidebarInteraction.dismiss()
     }
 }

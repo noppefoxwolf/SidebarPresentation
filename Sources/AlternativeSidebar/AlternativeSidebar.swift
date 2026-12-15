@@ -11,6 +11,10 @@ public final class AlternativeSidebar {
         )
     }
 
+    public var isAvailable: Bool {
+        interaction.isAvailable
+    }
+
     public var isEnabled: Bool {
         get { interaction.isEnabled }
         set { interaction.isEnabled = newValue }
