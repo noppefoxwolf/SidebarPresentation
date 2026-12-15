@@ -44,7 +44,7 @@ open class SidebarInteraction: NSObject, UIInteraction {
 
     public func willMove(to view: UIView?) {
         self.view?.removeGestureRecognizer(presentPanGesture)
-        if view == nil {
+        if self.view != nil, self.view !== view {
             presentation.detach()
             updatePresentGestureState()
         }

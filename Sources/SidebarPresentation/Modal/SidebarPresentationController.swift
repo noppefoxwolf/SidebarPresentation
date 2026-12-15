@@ -1,7 +1,7 @@
 import UIKit
 
 @MainActor
-final class SidebarPresentationController: UIPresentationController {
+final class SidebarPresentationController: UIPresentationController, UIGestureRecognizerDelegate {
     private let motion: SidebarPresentationMotion
     private let dimmingView = DimmingView()
     private let dismissPanGesture = UIPanGestureRecognizer()
@@ -21,6 +21,8 @@ final class SidebarPresentationController: UIPresentationController {
                 presenting: presentingViewController
             )
 
+        dismissPanGesture.maximumNumberOfTouches = 1
+        dismissPanGesture.delegate = self
         dismissPanGesture.addTarget(self, action: #selector(onDismissPan))
         dimmingView.addInteraction(
             TapActionInteraction(action: { [weak self, weak presentedViewController] in
@@ -45,7 +47,12 @@ final class SidebarPresentationController: UIPresentationController {
     override func containerViewWillLayoutSubviews() {
         super.containerViewWillLayoutSubviews()
         dimmingView.frame = containerView?.bounds ?? .zero
-        guard let presentedView, presentedView.transform == .identity else { return }
+        guard presentedViewController.transitionCoordinator == nil,
+            let presentedView,
+            presentedView.transform == .identity
+        else {
+            return
+        }
         presentedView.frame = frameOfPresentedViewInContainerView
     }
 
@@ -99,6 +106,23 @@ final class SidebarPresentationController: UIPresentationController {
         } else {
             dimmingView.alpha = 1
         }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === dismissPanGesture, let gestureView = dismissPanGesture.view else {
+            return true
+        }
+        return SidebarGestureMetrics.shouldBeginDismissPan(
+            velocity: dismissPanGesture.velocity(in: gestureView)
+        )
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard gestureRecognizer === dismissPanGesture else { return false }
+        return SidebarGestureMetrics.isActiveNavigationPopGesture(otherGestureRecognizer)
     }
 
     @objc

@@ -49,6 +49,12 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
         controller.onTransitionStateChanged = { [weak interaction] in
             interaction?.updatePresentGestureState()
         }
+        controller.onDismissed = { [weak self, weak controller] in
+            guard let self, self.transitionController === controller else { return }
+            self.transitionController = nil
+            self.presentedViewController = nil
+            self.isTrackingPresentPan = false
+        }
         controller.canPresent = { [weak interaction] in
             interaction?.shouldBeginPresentPanGesture() ?? false
         }
@@ -68,12 +74,22 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
     public func dismiss(from interaction: SidebarInteraction, animated: Bool) {
         isTrackingPresentPan = false
         transitionController?.isTrackingInteractivePresentation = false
-        if animated, transitionController?.interruptToDismiss() == true {
+        if transitionController?.interruptToDismiss(animated: animated) == true {
             interaction.updatePresentGestureState()
             return
         }
         presentedViewController?.dismiss(animated: animated)
         interaction.updatePresentGestureState()
+    }
+
+    public func detach() {
+        isTrackingPresentPan = false
+        transitionController?.isTrackingInteractivePresentation = false
+        if transitionController?.interruptToDismiss(animated: false) != true {
+            presentedViewController?.dismiss(animated: false)
+        }
+        transitionController = nil
+        presentedViewController = nil
     }
 
     public func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {

@@ -105,11 +105,14 @@ struct SidebarPresentationMotionTests {
         #expect(embedded.isVisible == false)
         #expect(embedded.isTransitioning == false)
         #expect(embedded.isDismissPanGestureEnabled == false)
+        #expect(embedded.view.isHidden == true)
+        #expect(embedded.traitOverrides.userInterfaceLevel == .elevated)
 
         embedded.show(animated: true)
         #expect(embedded.isVisible == true)
         #expect(embedded.isTransitioning == true)
         #expect(embedded.isDismissPanGestureEnabled == true)
+        #expect(embedded.view.isHidden == false)
 
         embedded.hide(animated: true)
         #expect(embedded.isVisible == false)
@@ -124,6 +127,53 @@ struct SidebarPresentationMotionTests {
         #expect(embedded.isVisible == false)
         #expect(embedded.isTransitioning == false)
         #expect(embedded.isDismissPanGestureEnabled == false)
+        #expect(embedded.view.isHidden == true)
+    }
+
+    @Test("Dismiss pan begins only for predominantly horizontal velocities")
+    func dismissPanHorizontalPriority() {
+        #expect(SidebarGestureMetrics.shouldBeginDismissPan(velocity: CGPoint(x: -200, y: 40)))
+        #expect(SidebarGestureMetrics.shouldBeginDismissPan(velocity: CGPoint(x: 200, y: -40)))
+        #expect(!SidebarGestureMetrics.shouldBeginDismissPan(velocity: CGPoint(x: 40, y: 200)))
+        #expect(!SidebarGestureMetrics.shouldBeginDismissPan(velocity: CGPoint(x: 100, y: 100)))
+    }
+
+    @Test("SidebarInteraction detaches presentation when moved to a different view or removed")
+    func sidebarInteractionDetachesOnViewChange() {
+        final class SpyPresentation: SidebarInteractionPresentation {
+            var detachCount = 0
+            func present(from interaction: SidebarInteraction, isInteractive: Bool) {}
+            func dismiss(from interaction: SidebarInteraction, animated: Bool) {}
+            func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {}
+            func detach() { detachCount += 1 }
+        }
+        final class DummyDelegate: NSObject, SidebarInteractionDelegate {
+            let host = UIViewController()
+            func sidebarInteraction(
+                _ interaction: SidebarInteraction,
+                widthForSidebar sidebarViewController: UIViewController
+            ) -> CGFloat { 280 }
+            func sidebarInteraction(
+                _ interaction: SidebarInteraction,
+                presentingViewControllerFor viewController: UIViewController
+            ) -> UIViewController? { UIViewController() }
+            func viewController(for interaction: SidebarInteraction) -> UIViewController { host }
+        }
+
+        let presentation = SpyPresentation()
+        let delegate = DummyDelegate()
+        let interaction = SidebarInteraction(delegate: delegate, presentation: presentation)
+
+        let viewA = UIView()
+        let viewB = UIView()
+        viewA.addInteraction(interaction)
+        #expect(presentation.detachCount == 0)
+
+        viewB.addInteraction(interaction)
+        #expect(presentation.detachCount == 1)
+
+        viewB.removeInteraction(interaction)
+        #expect(presentation.detachCount == 2)
     }
 
     @Test("Embedded programmatic hide cancels active interactive pan updates")

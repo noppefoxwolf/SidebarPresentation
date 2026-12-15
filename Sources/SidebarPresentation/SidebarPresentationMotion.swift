@@ -244,4 +244,21 @@ enum SidebarGestureMetrics {
     static func shouldFinishDismissal(velocity: CGFloat, progress: CGFloat) -> Bool {
         !shouldPresent(velocity: velocity, progress: 1 - progress)
     }
+
+    static func shouldBeginDismissPan(velocity: CGPoint) -> Bool {
+        abs(velocity.x) > abs(velocity.y)
+    }
+
+    static func isActiveNavigationPopGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let gestureView = gestureRecognizer.view else { return false }
+        var responder: UIResponder? = gestureView
+        while let current = responder {
+            if let navigationController = current as? UINavigationController {
+                return gestureRecognizer === navigationController.interactivePopGestureRecognizer
+                    && navigationController.viewControllers.count > 1
+            }
+            responder = current.next
+        }
+        return false
+    }
 }

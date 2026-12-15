@@ -1,7 +1,7 @@
 import UIKit
 
 @MainActor
-final class SidebarEmbeddedViewController: UIViewController {
+final class SidebarEmbeddedViewController: UIViewController, UIGestureRecognizerDelegate {
     private enum PanTrackMode {
         case none
         case present
@@ -26,6 +26,8 @@ final class SidebarEmbeddedViewController: UIViewController {
     private var presentationProgress: CGFloat = 0
     private var presentationOverdrag: CGFloat = 0
     private var panTrackMode: PanTrackMode = .none
+    private var lastLayoutBounds: CGRect = .zero
+    private var lastLeadingSafeAreaInset: CGFloat = 0
 
     private(set) var isVisible = false
 
@@ -51,8 +53,10 @@ final class SidebarEmbeddedViewController: UIViewController {
         motion = SidebarPresentationMotion(sidebarWidth: sidebarWidth)
         super.init(nibName: nil, bundle: nil)
 
+        dismissPanGesture.maximumNumberOfTouches = 1
+        dismissPanGesture.delegate = self
         dismissPanGesture.addTarget(self, action: #selector(onDismissPan))
-        sidebarViewController.traitOverrides.userInterfaceLevel = .elevated
+        traitOverrides.userInterfaceLevel = .elevated
     }
 
     required init?(coder: NSCoder) {
@@ -75,23 +79,24 @@ final class SidebarEmbeddedViewController: UIViewController {
         view.addGestureRecognizer(dismissPanGesture)
         sidebarViewController.didMove(toParent: self)
 
+        lastLayoutBounds = view.bounds
+        lastLeadingSafeAreaInset = view.safeAreaInsets.left
         updateViewForProgress()
         updateInteractionState()
     }
 
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
-        guard presentationAnimator?.isRunning != true else { return }
-        updateViewForProgress()
+        handleLayoutGeometryChange()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard presentationAnimator?.isRunning != true else { return }
-        updateViewForProgress()
+        handleLayoutGeometryChange()
     }
 
     func show(animated: Bool) {
+        view.isHidden = false
         view.isUserInteractionEnabled = true
         animate(to: 1, animated: animated)
     }
@@ -102,6 +107,7 @@ final class SidebarEmbeddedViewController: UIViewController {
         panTrackMode = .present
         panStartProgress = presentationProgress
         panStartOverdrag = presentationOverdrag
+        view.isHidden = false
         view.isUserInteractionEnabled = true
         dismissPanGesture.isEnabled = false
         updateViewForProgress()
@@ -169,6 +175,42 @@ final class SidebarEmbeddedViewController: UIViewController {
         )
     }
 
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === dismissPanGesture, let gestureView = dismissPanGesture.view else {
+            return true
+        }
+        return SidebarGestureMetrics.shouldBeginDismissPan(
+            velocity: dismissPanGesture.velocity(in: gestureView)
+        )
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard gestureRecognizer === dismissPanGesture else { return false }
+        return SidebarGestureMetrics.isActiveNavigationPopGesture(otherGestureRecognizer)
+    }
+
+    private func handleLayoutGeometryChange() {
+        guard isViewLoaded else { return }
+        let currentBounds = view.bounds
+        let currentLeadingInset = view.safeAreaInsets.left
+        let geometryChanged =
+            currentBounds != lastLayoutBounds || currentLeadingInset != lastLeadingSafeAreaInset
+        lastLayoutBounds = currentBounds
+        lastLeadingSafeAreaInset = currentLeadingInset
+
+        if presentationAnimator?.isRunning == true {
+            guard geometryChanged else { return }
+            let target = animationTargetProgress
+            animate(to: target, animated: true, forceRestart: true)
+            return
+        }
+
+        updateViewForProgress()
+    }
+
     private func panStartTranslation(for width: CGFloat) -> CGFloat {
         panStartProgress * width
             + SidebarGestureMetrics.presentationExcess(
@@ -180,15 +222,25 @@ final class SidebarEmbeddedViewController: UIViewController {
     private func animate(
         to targetProgress: CGFloat,
         animated: Bool,
-        interactiveVelocity: CGFloat? = nil
+        interactiveVelocity: CGFloat? = nil,
+        forceRestart: Bool = false
     ) {
+        let targetProgress = min(max(targetProgress, 0), 1)
+        if !forceRestart,
+            animated,
+            interactiveVelocity == nil,
+            presentationAnimator?.isRunning == true,
+            abs(animationTargetProgress - targetProgress) < 0.001
+        {
+            return
+        }
+
         let previousVisible = isVisible
         let previousTransitioning = isTransitioning
         panTrackMode = .none
         stopPresentationAnimator()
         updateViewForProgress()
 
-        let targetProgress = min(max(targetProgress, 0), 1)
         let startProgress = presentationProgress
         let startOverdrag = presentationOverdrag
         let targetIsVisible = targetProgress > 0.5
@@ -247,12 +299,17 @@ final class SidebarEmbeddedViewController: UIViewController {
         startOverdrag: CGFloat,
         interactiveVelocity: CGFloat?
     ) -> UIViewPropertyAnimator {
-        let fallbackDuration = abs(startProgress - targetProgress) < 0.001
-            ? SidebarPresentationMotion.overdragSettleDuration(
+        let progressDelta = abs(startProgress - targetProgress)
+        let fallbackDuration: TimeInterval
+        if progressDelta < 0.001 {
+            fallbackDuration = SidebarPresentationMotion.overdragSettleDuration(
                 for: startOverdrag,
                 maxOverdrag: motion.presentationOverdrag
             )
-            : SidebarPresentationMotion.animationDuration
+        } else {
+            let scaledDuration = SidebarPresentationMotion.animationDuration * TimeInterval(progressDelta)
+            fallbackDuration = max(scaledDuration, 0.12)
+        }
 
         if targetProgress == 1 {
             if startOverdrag > 0 {
@@ -281,7 +338,24 @@ final class SidebarEmbeddedViewController: UIViewController {
         guard let presentationAnimator else { return }
 
         if presentationAnimator.isRunning {
-            if let presentationFrame = sidebarViewController.view.layer.presentation()?.frame {
+            let isOverdragOnlySettle =
+                abs(animationStartProgress - 1) < 0.001
+                && abs(animationTargetProgress - 1) < 0.001
+            if isOverdragOnlySettle {
+                presentationProgress = 1
+                if let presentationTransform = sidebarViewController.view.layer.presentation()?
+                    .affineTransform()
+                {
+                    presentationOverdrag = motion.overdrag(
+                        for: presentationTransform,
+                        width: effectiveSidebarWidth
+                    )
+                } else {
+                    let fractionComplete = CGFloat(presentationAnimator.fractionComplete)
+                    presentationOverdrag = animationStartOverdrag * (1 - fractionComplete)
+                }
+            } else if let presentationFrame = sidebarViewController.view.layer.presentation()?.frame
+            {
                 let state = motion.progressAndOverdrag(
                     for: presentationFrame,
                     in: view.bounds,
@@ -317,6 +391,7 @@ final class SidebarEmbeddedViewController: UIViewController {
 
     private func updateInteractionState() {
         let isInteractive = presentationProgress > 0.001 || presentationAnimator != nil
+        view.isHidden = !isInteractive
         view.isUserInteractionEnabled = isInteractive
         dismissPanGesture.isEnabled = isInteractive
         view.accessibilityViewIsModal = isVisible
