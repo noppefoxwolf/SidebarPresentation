@@ -78,6 +78,10 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
             }
             presented?.dismiss(animated: true)
         }
+        presentationController.onDismissed = { [weak self] in
+            self?.onDismissed?()
+            self?.onTransitionStateChanged?()
+        }
         return presentationController
     }
 
@@ -191,6 +195,10 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
         if let interactiveTransition {
             interactiveTransition.timingCurve = nil
             interactiveTransition.pause()
+            if !animated {
+                interactiveTransition.update(animator.isPresenting ? 0 : 1)
+                interactiveTransition.completionSpeed = 100
+            }
             if animator.isPresenting {
                 interactiveTransition.cancel()
             } else {

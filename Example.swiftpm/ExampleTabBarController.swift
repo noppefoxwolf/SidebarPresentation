@@ -183,7 +183,7 @@ final class ExampleTabBarController: UITabBarController, SidebarInteractionDeleg
         updateSidebarSettings()
     }
 
-    func viewController(for interaction: SidebarInteraction) -> UIViewController {
+    func viewController(for interaction: SidebarInteraction) -> UIViewController? {
         self
     }
 

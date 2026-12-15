@@ -24,8 +24,8 @@ final class AlternativeSidebarInteraction: SidebarInteraction {
             owner?.makeSidebarViewController()
         }
 
-        func viewController(for interaction: SidebarInteraction) -> UIViewController {
-            owner?.containerViewController ?? UIViewController()
+        func viewController(for interaction: SidebarInteraction) -> UIViewController? {
+            owner?.containerViewController
         }
 
         func alternativeSidebarViewController(

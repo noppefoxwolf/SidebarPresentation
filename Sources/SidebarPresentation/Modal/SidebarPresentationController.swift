@@ -8,6 +8,7 @@ final class SidebarPresentationController: UIPresentationController, UIGestureRe
 
     var onDismissGesture: ((UIPanGestureRecognizer) -> Void)?
     var onDimmingViewTap: (() -> Void)?
+    var onDismissed: (() -> Void)?
 
     init(
         presentedViewController: UIViewController,
@@ -80,6 +81,7 @@ final class SidebarPresentationController: UIPresentationController, UIGestureRe
         guard completed else {
             containerView?.removeGestureRecognizer(dismissPanGesture)
             dimmingView.removeFromSuperview()
+            onDismissed?()
             return
         }
     }
@@ -103,6 +105,7 @@ final class SidebarPresentationController: UIPresentationController, UIGestureRe
         if completed {
             containerView?.removeGestureRecognizer(dismissPanGesture)
             dimmingView.removeFromSuperview()
+            onDismissed?()
         } else {
             dimmingView.alpha = 1
         }
@@ -122,7 +125,10 @@ final class SidebarPresentationController: UIPresentationController, UIGestureRe
         shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
         guard gestureRecognizer === dismissPanGesture else { return false }
-        return SidebarGestureMetrics.isActiveNavigationPopGesture(otherGestureRecognizer)
+        return SidebarGestureMetrics.isActiveNavigationPopGesture(
+            otherGestureRecognizer,
+            within: presentedViewController.view
+        )
     }
 
     @objc

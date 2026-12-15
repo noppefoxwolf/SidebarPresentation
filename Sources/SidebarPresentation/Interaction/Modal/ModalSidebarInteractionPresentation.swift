@@ -4,7 +4,7 @@ import UIKit
 public final class ModalSidebarInteractionPresentation: SidebarInteractionPresentation {
     private var transitionController: SidebarTransitionController?
     private weak var presentedViewController: UIViewController?
-    private var isTrackingPresentPan = false
+    public private(set) var isTrackingPresentPan = false
 
     public var isVisible: Bool {
         guard !isTrackingPresentPan else { return false }
@@ -20,13 +20,13 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
     }
 
     public var isTransitioning: Bool {
-        guard !isTrackingPresentPan else { return false }
-        return transitionController?.isTransitioning == true
+        isTrackingPresentPan
+            || transitionController?.isTransitioning == true
             || presentedViewController?.isBeingPresented == true
             || presentedViewController?.isBeingDismissed == true
     }
 
-    public func present(from interaction: SidebarInteraction, isInteractive: Bool) {
+    public func present(from interaction: SidebarInteraction, animated: Bool, isInteractive: Bool) {
         if !isInteractive, transitionController?.interruptToPresent() == true {
             interaction.updatePresentGestureState()
             return
@@ -67,7 +67,7 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
         viewController.traitOverrides.userInterfaceLevel = .elevated
         transitionController = controller
         presentedViewController = viewController
-        parent.present(viewController, animated: true)
+        parent.present(viewController, animated: animated)
         interaction.updatePresentGestureState()
     }
 
@@ -85,11 +85,19 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
     public func detach() {
         isTrackingPresentPan = false
         transitionController?.isTrackingInteractivePresentation = false
-        if transitionController?.interruptToDismiss(animated: false) != true {
-            presentedViewController?.dismiss(animated: false)
+        if transitionController?.interruptToDismiss(animated: false) == true {
+            return
         }
-        transitionController = nil
-        presentedViewController = nil
+        guard let presentedViewController else {
+            transitionController = nil
+            return
+        }
+        let controller = transitionController
+        presentedViewController.dismiss(animated: false) { [weak self, weak controller] in
+            guard let self, self.transitionController === controller else { return }
+            self.transitionController = nil
+            self.presentedViewController = nil
+        }
     }
 
     public func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {
@@ -100,7 +108,7 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
                 return
             }
             isTrackingPresentPan = true
-            present(from: interaction, isInteractive: true)
+            present(from: interaction, animated: true, isInteractive: true)
             if transitionController?.interactiveTransition == nil {
                 isTrackingPresentPan = false
                 interaction.updatePresentGestureState()

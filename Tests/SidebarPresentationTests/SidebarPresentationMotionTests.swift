@@ -142,7 +142,7 @@ struct SidebarPresentationMotionTests {
     func sidebarInteractionDetachesOnViewChange() {
         final class SpyPresentation: SidebarInteractionPresentation {
             var detachCount = 0
-            func present(from interaction: SidebarInteraction, isInteractive: Bool) {}
+            func present(from interaction: SidebarInteraction, animated: Bool, isInteractive: Bool) {}
             func dismiss(from interaction: SidebarInteraction, animated: Bool) {}
             func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {}
             func detach() { detachCount += 1 }
@@ -157,7 +157,7 @@ struct SidebarPresentationMotionTests {
                 _ interaction: SidebarInteraction,
                 presentingViewControllerFor viewController: UIViewController
             ) -> UIViewController? { UIViewController() }
-            func viewController(for interaction: SidebarInteraction) -> UIViewController { host }
+            func viewController(for interaction: SidebarInteraction) -> UIViewController? { host }
         }
 
         let presentation = SpyPresentation()
@@ -187,6 +187,8 @@ struct SidebarPresentationMotionTests {
         embedded.view.layoutIfNeeded()
 
         embedded.beginInteractivePresentation()
+        #expect(embedded.isTransitioning == true)
+        #expect(embedded.isTrackingPresentPan == true)
         embedded.updateInteractivePresentation(translation: 160)
         #expect(abs(embedded.currentPresentationProgress - 0.5) < 0.001)
 

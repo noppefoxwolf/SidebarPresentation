@@ -249,8 +249,16 @@ enum SidebarGestureMetrics {
         abs(velocity.x) > abs(velocity.y)
     }
 
-    static func isActiveNavigationPopGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let gestureView = gestureRecognizer.view else { return false }
+    static func isActiveNavigationPopGesture(
+        _ gestureRecognizer: UIGestureRecognizer,
+        within containerView: UIView
+    ) -> Bool {
+        guard gestureRecognizer.isEnabled,
+            let gestureView = gestureRecognizer.view,
+            gestureView.isDescendant(of: containerView)
+        else {
+            return false
+        }
         var responder: UIResponder? = gestureView
         while let current = responder {
             if let navigationController = current as? UINavigationController {

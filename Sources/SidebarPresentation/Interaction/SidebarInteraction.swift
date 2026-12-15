@@ -57,17 +57,21 @@ open class SidebarInteraction: NSObject, UIInteraction {
         view?.addGestureRecognizer(presentPanGesture)
     }
 
-    public func present() {
-        present(isInteractiveTransitionEnabled: false)
+    public func present(animated: Bool = true) {
+        present(animated: animated, isInteractiveTransitionEnabled: false)
     }
 
     public func dismiss(animated: Bool = true) {
         presentation.dismiss(from: self, animated: animated)
     }
 
-    private func present(isInteractiveTransitionEnabled: Bool) {
+    private func present(animated: Bool, isInteractiveTransitionEnabled: Bool) {
         guard isEnabled else { return }
-        presentation.present(from: self, isInteractive: isInteractiveTransitionEnabled)
+        presentation.present(
+            from: self,
+            animated: animated,
+            isInteractive: isInteractiveTransitionEnabled
+        )
     }
 
     @objc
@@ -75,8 +79,10 @@ open class SidebarInteraction: NSObject, UIInteraction {
         presentation.handlePan(gesture, in: self)
     }
 
-    func updatePresentGestureState() {
+    public func updatePresentGestureState() {
         presentPanGesture.isEnabled =
-            keepsPresentPanGestureEnabled && !presentation.isVisible && !presentation.isTransitioning
+            keepsPresentPanGestureEnabled
+            && (presentation.isTrackingPresentPan
+                || (!presentation.isVisible && !presentation.isTransitioning))
     }
 }
