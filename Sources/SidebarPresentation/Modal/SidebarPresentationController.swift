@@ -23,7 +23,17 @@ final class SidebarPresentationController: UIPresentationController {
         dismissPanGesture.addTarget(self, action: #selector(onDismissPan))
         dimmingView.addInteraction(
             TapActionInteraction(action: { [weak presentedViewController] in
-                presentedViewController?.dismiss(animated: true)
+                guard let presentedViewController else { return }
+                if presentedViewController.isBeingPresented,
+                    let coordinator = presentedViewController.transitionCoordinator
+                {
+                    coordinator.animate(alongsideTransition: nil) { context in
+                        guard !context.isCancelled else { return }
+                        presentedViewController.dismiss(animated: true)
+                    }
+                } else {
+                    presentedViewController.dismiss(animated: true)
+                }
             })
         )
     }

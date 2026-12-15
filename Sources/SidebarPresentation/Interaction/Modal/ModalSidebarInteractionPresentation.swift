@@ -5,7 +5,25 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
     private var transitionController: SidebarTransitionController?
     private weak var presentedViewController: UIViewController?
 
+    public var isVisible: Bool {
+        guard let presentedViewController else { return false }
+        return presentedViewController.presentingViewController != nil
+            && !presentedViewController.isBeingDismissed
+    }
+
     public func present(from interaction: SidebarInteraction, isInteractive: Bool) {
+        if let presented = presentedViewController, presented.isBeingDismissed {
+            guard !isInteractive, let coordinator = presented.transitionCoordinator else {
+                return
+            }
+            coordinator.animate(alongsideTransition: nil) { [weak self, weak interaction] context in
+                guard !context.isCancelled, let self, let interaction else { return }
+                self.present(from: interaction, isInteractive: false)
+            }
+            return
+        }
+
+        guard !isVisible else { return }
         guard let parent = interaction.delegate?.viewController(for: interaction) else { return }
         guard let viewController = interaction.delegate?.sidebarInteraction(
             interaction,
@@ -29,7 +47,15 @@ public final class ModalSidebarInteractionPresentation: SidebarInteractionPresen
     }
 
     public func dismiss(from _: SidebarInteraction, animated: Bool) {
-        presentedViewController?.dismiss(animated: animated)
+        guard let presented = presentedViewController else { return }
+        if presented.isBeingPresented, let coordinator = presented.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { context in
+                guard !context.isCancelled else { return }
+                presented.dismiss(animated: animated)
+            }
+        } else {
+            presented.dismiss(animated: animated)
+        }
     }
 
     public func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {

@@ -50,6 +50,19 @@ struct SidebarPresentationMotionTests {
         #expect(largeDrag < SidebarPresentationMotion.maxPresentationOverdrag)
     }
 
+    @Test("Presentation excess inverts rubber-band overdrag")
+    func presentationExcess() {
+        #expect(SidebarGestureMetrics.presentationExcess(forOverdrag: 0) == 0)
+        #expect(SidebarGestureMetrics.presentationExcess(forOverdrag: 10) == 20)
+
+        let excess = SidebarGestureMetrics.presentationExcess(forOverdrag: 10)
+        let roundTrip = SidebarGestureMetrics.presentationOverdrag(
+            translation: 320 + excess,
+            width: 320
+        )
+        #expect(abs(roundTrip - 10) < 0.0001)
+    }
+
     @Test("Overdrag settle duration scales smoothly up to max overdrag")
     func overdragSettleDuration() {
         #expect(SidebarPresentationMotion.overdragSettleDuration(for: 0) == 0)

@@ -14,10 +14,16 @@ final class SidebarEmbeddedViewController: UIViewController {
     private var animationStartProgress: CGFloat = 0
     private var animationStartOverdrag: CGFloat = 0
     private var animationTargetProgress: CGFloat = 0
+    private var panStartProgress: CGFloat = 0
+    private var panStartOverdrag: CGFloat = 0
     private var presentationProgress: CGFloat = 0
     private var presentationOverdrag: CGFloat = 0
 
     private(set) var isVisible = false
+
+    var currentPresentationProgress: CGFloat {
+        presentationProgress
+    }
 
     var isAnimatingToVisible: Bool {
         presentationAnimator?.isRunning == true && animationTargetProgress > 0.5
@@ -76,12 +82,25 @@ final class SidebarEmbeddedViewController: UIViewController {
 
     func beginInteractivePresentation() {
         stopPresentationAnimator()
-        presentationProgress = 0
-        presentationOverdrag = 0
-        isVisible = false
+        panStartProgress = presentationProgress
+        panStartOverdrag = presentationOverdrag
         view.isUserInteractionEnabled = true
         dismissPanGesture.isEnabled = false
         updateViewForProgress()
+    }
+
+    func updateInteractivePresentation(translation: CGFloat) {
+        let width = effectiveSidebarWidth
+        let effectiveTranslation = panStartTranslation(for: width) + translation
+        let progress = SidebarGestureMetrics.presentationProgress(
+            translation: effectiveTranslation,
+            width: width
+        )
+        let overdrag = SidebarGestureMetrics.presentationOverdrag(
+            translation: effectiveTranslation,
+            width: width
+        )
+        updateInteractivePresentation(progress, overdrag: overdrag)
     }
 
     func updateInteractivePresentation(_ progress: CGFloat, overdrag: CGFloat = 0) {
@@ -123,6 +142,14 @@ final class SidebarEmbeddedViewController: UIViewController {
         )
     }
 
+    private func panStartTranslation(for width: CGFloat) -> CGFloat {
+        panStartProgress * width
+            + SidebarGestureMetrics.presentationExcess(
+                forOverdrag: panStartOverdrag,
+                maxOverdrag: motion.presentationOverdrag
+            )
+    }
+
     private func animate(
         to targetProgress: CGFloat,
         animated: Bool,
@@ -134,11 +161,12 @@ final class SidebarEmbeddedViewController: UIViewController {
         let targetProgress = min(max(targetProgress, 0), 1)
         let startProgress = presentationProgress
         let startOverdrag = presentationOverdrag
+        let targetIsVisible = targetProgress > 0.5
         let progressDelta = abs(startProgress - targetProgress)
         if !animated || (progressDelta < 0.001 && abs(startOverdrag) < 0.001) {
             presentationProgress = targetProgress
             presentationOverdrag = 0
-            isVisible = targetProgress > 0.5
+            isVisible = targetIsVisible
             updateViewForProgress()
             updateInteractionState()
             onVisibilityChanged?(isVisible)
@@ -148,6 +176,10 @@ final class SidebarEmbeddedViewController: UIViewController {
         animationStartProgress = startProgress
         animationStartOverdrag = startOverdrag
         animationTargetProgress = targetProgress
+        if isVisible != targetIsVisible {
+            isVisible = targetIsVisible
+            onVisibilityChanged?(isVisible)
+        }
 
         let animator = makeAnimator(
             startProgress: startProgress,
@@ -161,11 +193,11 @@ final class SidebarEmbeddedViewController: UIViewController {
             self.presentationOverdrag = 0
             self.updateViewForProgress()
         }
-        animator.addCompletion { [weak self] _ in
-            guard let self else { return }
+        animator.addCompletion { [weak self, weak animator] _ in
+            guard let self, self.presentationAnimator === animator else { return }
             self.presentationProgress = targetProgress
             self.presentationOverdrag = 0
-            self.isVisible = targetProgress > 0.5
+            self.isVisible = targetIsVisible
             self.presentationAnimator = nil
             self.updateViewForProgress()
             self.updateInteractionState()
@@ -173,6 +205,7 @@ final class SidebarEmbeddedViewController: UIViewController {
         }
 
         presentationAnimator = animator
+        updateInteractionState()
         animator.startAnimation()
     }
 
@@ -251,43 +284,40 @@ final class SidebarEmbeddedViewController: UIViewController {
     }
 
     private func updateInteractionState() {
-        let isPresented = presentationProgress > 0.001
-        view.isUserInteractionEnabled = isPresented
-        dismissPanGesture.isEnabled = isVisible
+        let isInteractive = presentationProgress > 0.001 || presentationAnimator != nil
+        view.isUserInteractionEnabled = isInteractive
+        dismissPanGesture.isEnabled = isInteractive
         view.accessibilityViewIsModal = isVisible
     }
 
     @objc
     private func onDismissPan(_ gesture: UIPanGestureRecognizer) {
         let translation = gesture.translation(in: view).x
-        let fractionCompleted = SidebarGestureMetrics.dismissalProgress(
-            translation: translation,
-            width: effectiveSidebarWidth
-        )
 
         switch gesture.state {
         case .began:
             stopPresentationAnimator()
-            presentationProgress = 1
-            presentationOverdrag = 0
+            panStartProgress = presentationProgress
+            panStartOverdrag = presentationOverdrag
             updateViewForProgress()
 
         case .changed:
-            updateInteractivePresentation(1 - fractionCompleted)
+            updateInteractivePresentation(translation: translation)
 
         case .ended:
+            updateInteractivePresentation(translation: translation)
             let velocity = gesture.velocity(in: view).x
             if SidebarGestureMetrics.shouldFinishDismissal(
                 velocity: velocity,
-                progress: fractionCompleted
+                progress: 1 - presentationProgress
             ) {
                 animate(to: 0, animated: true)
             } else {
-                animate(to: 1, animated: true)
+                animate(to: 1, animated: true, interactiveVelocity: velocity)
             }
 
         case .cancelled, .failed:
-            animate(to: 1, animated: true)
+            animate(to: presentationProgress >= 0.5 ? 1 : 0, animated: true)
 
         default:
             break

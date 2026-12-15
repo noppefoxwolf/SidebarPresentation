@@ -206,6 +206,18 @@ enum SidebarGestureMetrics {
         return clampedMaxOverdrag * excess / (excess + clampedMaxOverdrag)
     }
 
+    static func presentationExcess(
+        forOverdrag overdrag: CGFloat,
+        maxOverdrag: CGFloat = SidebarPresentationMotion.maxPresentationOverdrag
+    ) -> CGFloat {
+        let clampedMaxOverdrag = max(maxOverdrag, 0)
+        let clampedOverdrag = max(overdrag, 0)
+        guard clampedMaxOverdrag > 0, clampedOverdrag > 0 else { return 0 }
+        guard clampedOverdrag < clampedMaxOverdrag else { return clampedMaxOverdrag * 100 }
+
+        return clampedOverdrag * clampedMaxOverdrag / (clampedMaxOverdrag - clampedOverdrag)
+    }
+
     static func dismissalProgress(translation: CGFloat, width: CGFloat) -> CGFloat {
         min(max(-translation / max(width, 1), 0), 1)
     }

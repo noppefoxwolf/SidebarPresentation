@@ -68,28 +68,19 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
 
         case .changed:
             guard let embeddedViewController else { return }
-            let translation = gesture.translation(in: gesture.view).x
-            let width = embeddedViewController.effectiveSidebarWidth
-            let progress = SidebarGestureMetrics.presentationProgress(
-                translation: translation,
-                width: width
+            embeddedViewController.updateInteractivePresentation(
+                translation: gesture.translation(in: gesture.view).x
             )
-            let overdrag = SidebarGestureMetrics.presentationOverdrag(
-                translation: translation,
-                width: width
-            )
-            embeddedViewController.updateInteractivePresentation(progress, overdrag: overdrag)
 
         case .ended:
             guard let embeddedViewController else { return }
             let velocity = gesture.velocity(in: gesture.view).x
-            let progress = SidebarGestureMetrics.presentationProgress(
-                translation: gesture.translation(in: gesture.view).x,
-                width: embeddedViewController.effectiveSidebarWidth
+            embeddedViewController.updateInteractivePresentation(
+                translation: gesture.translation(in: gesture.view).x
             )
             if SidebarGestureMetrics.shouldFinishPresentation(
                 velocity: velocity,
-                progress: progress
+                progress: embeddedViewController.currentPresentationProgress
             ) {
                 embeddedViewController.finishInteractivePresentation(velocity: velocity)
             } else {
