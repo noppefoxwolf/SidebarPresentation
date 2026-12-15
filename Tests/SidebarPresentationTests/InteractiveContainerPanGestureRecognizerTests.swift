@@ -164,12 +164,42 @@ struct InteractiveContainerPanGestureRecognizerTests {
             )
         )
 
-        let unrelatedPan = UIPanGestureRecognizer()
-        navigationController.view.addGestureRecognizer(unrelatedPan)
+        if #available(iOS 26.0, *) {
+            let contentPopGesture = try #require(
+                navigationController.interactiveContentPopGestureRecognizer
+            )
+            #expect(
+                recognizer.gestureRecognizer(
+                    recognizer,
+                    shouldRequireFailureOf: contentPopGesture
+                )
+            )
+            let rootContentPopGesture = try #require(
+                rootNavigationController.interactiveContentPopGestureRecognizer
+            )
+            #expect(
+                !rootRecognizer.gestureRecognizer(
+                    rootRecognizer,
+                    shouldRequireFailureOf: rootContentPopGesture
+                )
+            )
+        }
+
+        let customPopPan = UIPanGestureRecognizer()
+        navigationController.view.addGestureRecognizer(customPopPan)
+        #expect(
+            recognizer.gestureRecognizer(
+                recognizer,
+                shouldRequireFailureOf: customPopPan
+            )
+        )
+
+        let childPan = UIPanGestureRecognizer()
+        navigationController.topViewController?.view.addGestureRecognizer(childPan)
         #expect(
             !recognizer.gestureRecognizer(
                 recognizer,
-                shouldRequireFailureOf: unrelatedPan
+                shouldRequireFailureOf: childPan
             )
         )
     }

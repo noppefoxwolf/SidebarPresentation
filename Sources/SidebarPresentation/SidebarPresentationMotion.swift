@@ -384,8 +384,20 @@ enum SidebarGestureMetrics {
         var responder: UIResponder? = gestureView
         while let current = responder {
             if let navigationController = current as? UINavigationController {
-                return gestureRecognizer === navigationController.interactivePopGestureRecognizer
-                    && navigationController.viewControllers.count > 1
+                guard navigationController.viewControllers.count > 1 else {
+                    return false
+                }
+                if gestureRecognizer === navigationController.interactivePopGestureRecognizer {
+                    return true
+                }
+                if #available(iOS 26.0, *),
+                    gestureRecognizer === navigationController.interactiveContentPopGestureRecognizer
+                {
+                    return true
+                }
+                return navigationController.view === gestureView
+                    && (gestureRecognizer is UIPanGestureRecognizer
+                        || gestureRecognizer is UIScreenEdgePanGestureRecognizer)
             }
             responder = current.next
         }

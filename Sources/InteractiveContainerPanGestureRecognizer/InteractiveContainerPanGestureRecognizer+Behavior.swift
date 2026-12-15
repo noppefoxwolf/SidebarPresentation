@@ -289,15 +289,26 @@ extension InteractiveContainerPanGestureRecognizer {
     fileprivate func isNavigationTransitionGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool
     {
         guard
+            gestureRecognizer !== self,
+            gestureRecognizer.isEnabled,
             let gestureView = gestureRecognizer.view,
             let navigationController = navigationController(containing: gestureView),
-            gestureRecognizer === navigationController.interactivePopGestureRecognizer,
             navigationController.viewControllers.count > 1
         else {
             return false
         }
 
-        return true
+        if gestureRecognizer === navigationController.interactivePopGestureRecognizer {
+            return true
+        }
+        if #available(iOS 26.0, *),
+            gestureRecognizer === navigationController.interactiveContentPopGestureRecognizer
+        {
+            return true
+        }
+        return navigationController.view === gestureView
+            && (gestureRecognizer is UIPanGestureRecognizer
+                || gestureRecognizer is UIScreenEdgePanGestureRecognizer)
     }
 
     private func matchesDirection(_ velocity: CGPoint) -> Bool {
