@@ -16,11 +16,10 @@ final class SidebarPresentationController: UIPresentationController, UIGestureRe
         sidebarWidth: CGFloat
     ) {
         motion = SidebarPresentationMotion(sidebarWidth: sidebarWidth)
-        super
-            .init(
-                presentedViewController: presentedViewController,
-                presenting: presentingViewController
-            )
+        super.init(
+            presentedViewController: presentedViewController,
+            presenting: presentingViewController
+        )
 
         dismissPanGesture.maximumNumberOfTouches = 1
         dismissPanGesture.delegate = self

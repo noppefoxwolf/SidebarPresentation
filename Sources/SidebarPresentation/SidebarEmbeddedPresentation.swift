@@ -1,22 +1,22 @@
 import UIKit
 
 @MainActor
-public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPresentation {
+final class SidebarEmbeddedPresentation: SidebarPresentationDriver {
     private var embeddedViewController: SidebarEmbeddedViewController?
 
-    public var isVisible: Bool {
+    var isVisible: Bool {
         embeddedViewController?.isVisible == true
     }
 
-    public var isTransitioning: Bool {
+    var isTransitioning: Bool {
         embeddedViewController?.isTransitioning == true
     }
 
-    public var isTrackingPresentPan: Bool {
+    var isTrackingPresentPan: Bool {
         embeddedViewController?.isTrackingPresentPan == true
     }
 
-    public func present(from interaction: SidebarInteraction, animated: Bool, isInteractive: Bool) {
+    func present(from interaction: SidebarInteraction, animated: Bool, isInteractive: Bool) {
         guard let parent = interaction.delegate?.viewController(for: interaction) else { return }
 
         if let embeddedViewController,
@@ -35,7 +35,7 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
 
         guard let viewController = interaction.delegate?.sidebarInteraction(
             interaction,
-            presentingViewControllerFor: parent
+            sidebarViewControllerFor: parent
         ) else {
             return
         }
@@ -46,6 +46,10 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
         )
         embedded.onStateChanged = { [weak interaction] in
             interaction?.updatePresentGestureState()
+        }
+        embedded.onDidDismiss = { [weak self, weak embedded] in
+            guard let self, self.embeddedViewController === embedded else { return }
+            self.detach()
         }
         embedded.canPresent = { [weak interaction] in
             interaction?.shouldBeginPresentPanGesture() ?? false
@@ -66,11 +70,11 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
         interaction.updatePresentGestureState()
     }
 
-    public func dismiss(from _: SidebarInteraction, animated: Bool) {
+    func dismiss(from _: SidebarInteraction, animated: Bool) {
         embeddedViewController?.hide(animated: animated)
     }
 
-    public func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {
+    func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {
         switch gesture.state {
         case .began:
             guard !isVisible, !isTransitioning else { return }
@@ -88,7 +92,7 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
             embeddedViewController.updateInteractivePresentation(
                 translation: gesture.translation(in: gesture.view).x
             )
-            if SidebarGestureMetrics.shouldFinishPresentation(
+            if SidebarGestureMetrics.shouldPresent(
                 velocity: velocity,
                 progress: embeddedViewController.currentPresentationProgress
             ) {
@@ -105,7 +109,7 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
         }
     }
 
-    public func detach() {
+    func detach() {
         embeddedViewController?.detachFromParent()
         embeddedViewController = nil
     }

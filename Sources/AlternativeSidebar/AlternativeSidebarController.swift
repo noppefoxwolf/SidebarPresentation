@@ -9,8 +9,7 @@ public final class AlternativeSidebarController: UIViewController {
     )
 
     public var alternativeSidebar: AlternativeSidebar {
-        alternativeSidebarInstance.interaction.updateAvailability()
-        return alternativeSidebarInstance
+        alternativeSidebarInstance
     }
 
     public init(tabBarController: UITabBarController) {
@@ -25,7 +24,8 @@ public final class AlternativeSidebarController: UIViewController {
     public override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.addInteraction(alternativeSidebarInstance.interaction)
+        view.addInteraction(alternativeSidebarInstance.interaction.sidebarInteraction)
+        alternativeSidebarInstance.interaction.updateAvailability()
         addChild(contentTabBarController)
         // Size the child's root view before embedding it; see "Adding a Child View Controller":
         // https://developer.apple.com/library/archive/featuredarticles/ViewControllerPGforiPhoneOS/ImplementingaContainerViewController.html

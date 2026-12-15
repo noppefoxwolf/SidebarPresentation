@@ -74,22 +74,33 @@ struct SidebarPresentationMotionTests {
         )
     }
 
+    @Test("Pan session evaluates progress and overdrag relative to captured start state")
+    func panSessionEvaluation() {
+        let midSession = SidebarPanSession(startProgress: 0.5)
+        let forward = midSession.evaluate(translation: 160, width: 320)
+        #expect(forward.progress == 1)
+        #expect(forward.overdrag == 0)
+
+        let backward = midSession.evaluate(translation: -80, width: 320)
+        #expect(abs(backward.progress - 0.25) < 0.0001)
+        #expect(backward.overdrag == 0)
+
+        let overdragSession = SidebarPanSession(startProgress: 1, startOverdrag: 10)
+        let zeroDelta = overdragSession.evaluate(translation: 0, width: 320)
+        #expect(zeroDelta.progress == 1)
+        #expect(abs(zeroDelta.overdrag - 10) < 0.0001)
+
+        let released = overdragSession.evaluate(translation: -20, width: 320)
+        #expect(released.progress == 1)
+        #expect(abs(released.overdrag) < 0.0001)
+    }
+
     @Test("Bidirectional flick decisions prioritize flick velocity over position")
     func bidirectionalFlickDecision() {
         #expect(SidebarGestureMetrics.shouldPresent(velocity: 400, progress: 0.1) == true)
         #expect(SidebarGestureMetrics.shouldPresent(velocity: -400, progress: 0.9) == false)
         #expect(SidebarGestureMetrics.shouldPresent(velocity: 20, progress: 0.4) == false)
         #expect(SidebarGestureMetrics.shouldPresent(velocity: -20, progress: 0.6) == true)
-
-        #expect(
-            SidebarGestureMetrics.shouldFinishPresentation(velocity: -400, progress: 0.8) == false
-        )
-        #expect(
-            SidebarGestureMetrics.shouldFinishDismissal(velocity: 400, progress: 0.8) == false
-        )
-        #expect(
-            SidebarGestureMetrics.shouldFinishDismissal(velocity: -400, progress: 0.2) == true
-        )
     }
 
     @Test("Embedded sidebar supports interrupting presentation and dismissal")
@@ -138,42 +149,51 @@ struct SidebarPresentationMotionTests {
         #expect(!SidebarGestureMetrics.shouldBeginDismissPan(velocity: CGPoint(x: 100, y: 100)))
     }
 
-    @Test("SidebarInteraction detaches presentation when moved to a different view or removed")
-    func sidebarInteractionDetachesOnViewChange() {
-        final class SpyPresentation: SidebarInteractionPresentation {
-            var detachCount = 0
-            func present(from interaction: SidebarInteraction, animated: Bool, isInteractive: Bool) {}
-            func dismiss(from interaction: SidebarInteraction, animated: Bool) {}
-            func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {}
-            func detach() { detachCount += 1 }
-        }
-        final class DummyDelegate: NSObject, SidebarInteractionDelegate {
+    @Test("Embedded SidebarInteraction detaches on view change and on dismissal")
+    func embeddedSidebarInteractionLifecycle() {
+        final class SpyDelegate: NSObject, SidebarInteractionDelegate {
             let host = UIViewController()
+            var createdSidebarCount = 0
+
             func sidebarInteraction(
                 _ interaction: SidebarInteraction,
-                widthForSidebar sidebarViewController: UIViewController
-            ) -> CGFloat { 280 }
-            func sidebarInteraction(
-                _ interaction: SidebarInteraction,
-                presentingViewControllerFor viewController: UIViewController
-            ) -> UIViewController? { UIViewController() }
-            func viewController(for interaction: SidebarInteraction) -> UIViewController? { host }
+                sidebarViewControllerFor viewController: UIViewController
+            ) -> UIViewController? {
+                createdSidebarCount += 1
+                return UIViewController()
+            }
+
+            func viewController(for interaction: SidebarInteraction) -> UIViewController? {
+                host
+            }
         }
 
-        let presentation = SpyPresentation()
-        let delegate = DummyDelegate()
-        let interaction = SidebarInteraction(delegate: delegate, presentation: presentation)
+        let delegate = SpyDelegate()
+        delegate.host.view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let interaction = SidebarInteraction(delegate: delegate, presentationStyle: .embedded)
 
-        let viewA = UIView()
-        let viewB = UIView()
-        viewA.addInteraction(interaction)
-        #expect(presentation.detachCount == 0)
+        delegate.host.view.addInteraction(interaction)
+        interaction.present(animated: false)
+        #expect(interaction.isVisible == true)
+        #expect(delegate.host.children.count == 1)
+        #expect(delegate.createdSidebarCount == 1)
 
-        viewB.addInteraction(interaction)
-        #expect(presentation.detachCount == 1)
+        interaction.dismiss(animated: false)
+        #expect(interaction.isVisible == false)
+        #expect(delegate.host.children.isEmpty)
 
-        viewB.removeInteraction(interaction)
-        #expect(presentation.detachCount == 2)
+        interaction.present(animated: false)
+        #expect(interaction.isVisible == true)
+        #expect(delegate.host.children.count == 1)
+        #expect(delegate.createdSidebarCount == 2)
+
+        let otherView = UIView()
+        otherView.addInteraction(interaction)
+        #expect(interaction.isVisible == false)
+        #expect(delegate.host.children.isEmpty)
+
+        otherView.removeInteraction(interaction)
+        #expect(interaction.view == nil)
     }
 
     @Test("Embedded programmatic hide cancels active interactive pan updates")
@@ -258,22 +278,6 @@ struct SidebarPresentationMotionTests {
         #expect(
             SidebarPresentationMotion.overdragSettleSpringTimingParameters(overdrag: .infinity)
                 == nil
-        )
-    }
-
-    @Test("Dismissal progress uses the reverse horizontal direction")
-    func dismissalProgress() {
-        #expect(
-            SidebarGestureMetrics.dismissalProgress(
-                translation: -160,
-                width: 320
-            ) == 0.5
-        )
-        #expect(
-            SidebarGestureMetrics.dismissalProgress(
-                translation: 20,
-                width: 320
-            ) == 0
         )
     }
 

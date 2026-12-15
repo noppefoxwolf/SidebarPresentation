@@ -107,7 +107,7 @@ import UIKit
 final class ViewController: UIViewController, SidebarInteractionDelegate {
     private lazy var sidebarInteraction = SidebarInteraction(
         delegate: self,
-        presentation: .modal
+        presentationStyle: .modal
     )
 
     override func viewDidLoad() {
@@ -132,7 +132,7 @@ final class ViewController: UIViewController, SidebarInteractionDelegate {
 
     func sidebarInteraction(
         _ interaction: SidebarInteraction,
-        presentingViewControllerFor viewController: UIViewController
+        sidebarViewControllerFor viewController: UIViewController
     ) -> UIViewController? {
         CustomSidebarViewController()
     }
@@ -144,12 +144,12 @@ Choose `.embedded` instead of `.modal` when the sidebar should be embedded in th
 ```swift
 let interaction = SidebarInteraction(
     delegate: self,
-    presentation: .embedded
+    presentationStyle: .embedded
 )
 view.addInteraction(interaction)
 ```
 
-`presentation` accepts any `SidebarInteractionPresentation` implementation, so you can provide a custom presentation strategy with the same initializer.
+Inspect `sidebarInteraction.isVisible` and `sidebarInteraction.isTransitioning` to observe the current presentation state.
 
 For lower-level transition control, use `SidebarTransitionController` directly as a view controller transitioning delegate.
 

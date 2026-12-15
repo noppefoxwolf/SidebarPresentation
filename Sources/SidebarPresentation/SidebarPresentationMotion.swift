@@ -2,6 +2,7 @@ import UIKit
 
 @MainActor
 struct SidebarPresentationMotion {
+    static let defaultSidebarWidth: CGFloat = 320
     static let animationDuration: TimeInterval = 0.3
     static let animationCurve: UIView.AnimationCurve = .easeOut
     static let completionThreshold: CGFloat = 0.5
@@ -187,6 +188,139 @@ struct SidebarPresentationMotion {
 }
 
 @MainActor
+struct SidebarPanSession {
+    let startProgress: CGFloat
+    let startOverdrag: CGFloat
+    let maxOverdrag: CGFloat
+
+    init(
+        startProgress: CGFloat,
+        startOverdrag: CGFloat = 0,
+        maxOverdrag: CGFloat = SidebarPresentationMotion.maxPresentationOverdrag
+    ) {
+        self.startProgress = min(max(startProgress, 0), 1)
+        self.startOverdrag = max(startOverdrag, 0)
+        self.maxOverdrag = max(maxOverdrag, 0)
+    }
+
+    func evaluate(
+        translation: CGFloat,
+        width: CGFloat
+    ) -> (progress: CGFloat, overdrag: CGFloat) {
+        let startTranslation =
+            startProgress * width
+            + SidebarGestureMetrics.presentationExcess(
+                forOverdrag: startOverdrag,
+                maxOverdrag: maxOverdrag
+            )
+        let effectiveTranslation = startTranslation + translation
+        let progress = SidebarGestureMetrics.presentationProgress(
+            translation: effectiveTranslation,
+            width: width
+        )
+        let overdrag = SidebarGestureMetrics.presentationOverdrag(
+            translation: effectiveTranslation,
+            width: width,
+            maxOverdrag: maxOverdrag
+        )
+        return (progress, overdrag)
+    }
+}
+
+@MainActor
+final class SidebarOverdragController {
+    private let motion: SidebarPresentationMotion
+    private var animator: UIViewPropertyAnimator?
+
+    var isAnimating: Bool {
+        animator != nil
+    }
+
+    init(motion: SidebarPresentationMotion) {
+        self.motion = motion
+    }
+
+    func settle(
+        on sidebarView: UIView,
+        width: CGFloat,
+        completion: @escaping @MainActor () -> Void
+    ) {
+        stop()
+        let currentOverdrag = motion.overdrag(for: sidebarView.transform, width: width)
+        let settleAnimator = motion.makeOverdragSettleAnimator(
+            overdrag: currentOverdrag,
+            fallbackDuration: SidebarPresentationMotion.overdragSettleDuration(
+                for: currentOverdrag,
+                maxOverdrag: motion.presentationOverdrag
+            )
+        )
+        settleAnimator.addAnimations {
+            sidebarView.transform = .identity
+        }
+        settleAnimator.addCompletion { [weak self, weak settleAnimator, weak sidebarView] _ in
+            guard let self, self.animator === settleAnimator else { return }
+            self.animator = nil
+            sidebarView?.superview?.setNeedsLayout()
+            completion()
+        }
+        animator = settleAnimator
+        settleAnimator.startAnimation()
+    }
+
+    func reset(on sidebarView: UIView, width: CGFloat, animated: Bool) {
+        stop()
+        guard sidebarView.transform != .identity else { return }
+        guard animated else {
+            sidebarView.transform = .identity
+            return
+        }
+
+        let currentOverdrag = motion.overdrag(for: sidebarView.transform, width: width)
+        let resetAnimator = UIViewPropertyAnimator(
+            duration: SidebarPresentationMotion.overdragSettleDuration(
+                for: currentOverdrag,
+                maxOverdrag: motion.presentationOverdrag
+            ),
+            curve: SidebarPresentationMotion.animationCurve
+        ) {
+            sidebarView.transform = .identity
+        }
+        resetAnimator.addCompletion { [weak self, weak resetAnimator] _ in
+            if self?.animator === resetAnimator {
+                self?.animator = nil
+            }
+        }
+        animator = resetAnimator
+        resetAnimator.startAnimation()
+    }
+
+    func stop() {
+        guard let animator else { return }
+        animator.stopAnimation(true)
+        self.animator = nil
+    }
+
+    func stopAndCaptureOverdrag(on sidebarView: UIView?, width: CGFloat) -> CGFloat {
+        let capturedOverdrag: CGFloat
+        if let sidebarView {
+            if animator?.isRunning == true,
+                let presentationTransform = sidebarView.layer.presentation()?.affineTransform()
+            {
+                capturedOverdrag = motion.overdrag(for: presentationTransform, width: width)
+            } else {
+                capturedOverdrag = motion.overdrag(for: sidebarView.transform, width: width)
+            }
+        } else {
+            capturedOverdrag = 0
+        }
+
+        stop()
+        sidebarView?.transform = motion.overdragTransform(overdrag: capturedOverdrag, width: width)
+        return capturedOverdrag
+    }
+}
+
+@MainActor
 enum SidebarGestureMetrics {
     static let flickVelocityThreshold: CGFloat = 100
 
@@ -223,10 +357,6 @@ enum SidebarGestureMetrics {
         return min(excess, maxExcess)
     }
 
-    static func dismissalProgress(translation: CGFloat, width: CGFloat) -> CGFloat {
-        min(max(-translation / max(width, 1), 0), 1)
-    }
-
     static func shouldPresent(velocity: CGFloat, progress: CGFloat) -> Bool {
         if velocity > flickVelocityThreshold {
             return true
@@ -235,14 +365,6 @@ enum SidebarGestureMetrics {
             return false
         }
         return progress >= SidebarPresentationMotion.completionThreshold
-    }
-
-    static func shouldFinishPresentation(velocity: CGFloat, progress: CGFloat) -> Bool {
-        shouldPresent(velocity: velocity, progress: progress)
-    }
-
-    static func shouldFinishDismissal(velocity: CGFloat, progress: CGFloat) -> Bool {
-        !shouldPresent(velocity: velocity, progress: 1 - progress)
     }
 
     static func shouldBeginDismissPan(velocity: CGPoint) -> Bool {

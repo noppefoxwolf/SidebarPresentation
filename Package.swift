@@ -35,6 +35,7 @@ let package = Package(
             name: "SidebarPresentationTests",
             dependencies: [
                 "SidebarPresentation",
+                "AlternativeSidebar",
                 "InteractiveContainerPanGestureRecognizer",
             ]
         ),

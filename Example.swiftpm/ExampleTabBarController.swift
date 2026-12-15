@@ -6,7 +6,7 @@ import UIKit
 final class ExampleTabBarController: UITabBarController, SidebarInteractionDelegate {
     private lazy var modalSidebarInteraction = SidebarInteraction(
         delegate: self,
-        presentation: .modal
+        presentationStyle: .modal
     )
 
     override func viewDidLoad() {
@@ -134,7 +134,7 @@ final class ExampleTabBarController: UITabBarController, SidebarInteractionDeleg
         case .embedded:
             preferredSidebar.isHidden.toggle()
         case .modal:
-            if modalSidebarInteraction.presentation.isVisible {
+            if modalSidebarInteraction.isVisible {
                 modalSidebarInteraction.dismiss()
             } else {
                 modalSidebarInteraction.present()
@@ -196,7 +196,7 @@ final class ExampleTabBarController: UITabBarController, SidebarInteractionDeleg
 
     func sidebarInteraction(
         _ interaction: SidebarInteraction,
-        presentingViewControllerFor viewController: UIViewController
+        sidebarViewControllerFor viewController: UIViewController
     ) -> UIViewController? {
         let sidebar = ExampleModalSidebarViewController(
             tabs: tabs,

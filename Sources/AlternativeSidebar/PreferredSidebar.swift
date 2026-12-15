@@ -1,7 +1,7 @@
 import UIKit
 
 @MainActor
-public final class PreferredSidebar {
+public struct PreferredSidebar {
     private weak var tabBarController: UITabBarController?
 
     init(tabBarController: UITabBarController) {
@@ -18,7 +18,7 @@ public final class PreferredSidebar {
 
             return tabBarController.alternativeSidebar?.isHidden ?? true
         }
-        set {
+        nonmutating set {
             guard let tabBarController else { return }
 
             if #available(iOS 27.0, *), tabBarController.sidebar.isAvailable {
