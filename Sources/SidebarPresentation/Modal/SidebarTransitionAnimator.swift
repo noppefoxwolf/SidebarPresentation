@@ -65,13 +65,13 @@ final class SidebarTransitionAnimator: NSObject, UIViewControllerAnimatedTransit
         let isPresenting = self.isPresenting
         let motion = self.motion
         let containerView = transitionContext.containerView
-        let containerBounds = containerView.bounds
-        let leadingSafeAreaInset = containerView.safeAreaInsets.left
 
         let animator = UIViewPropertyAnimator(
             duration: duration,
             curve: curve
         ) { [weak self] in
+            let containerBounds = containerView.bounds
+            let leadingSafeAreaInset = containerView.safeAreaInsets.left
             if isPresenting {
                 let targetFrame = motion.sidebarFrame(
                     progress: 1,

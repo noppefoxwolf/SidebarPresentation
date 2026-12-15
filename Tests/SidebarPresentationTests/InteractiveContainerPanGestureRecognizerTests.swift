@@ -163,6 +163,83 @@ struct InteractiveContainerPanGestureRecognizerTests {
                 shouldRequireFailureOf: rootPopGesture
             )
         )
+
+        let unrelatedPan = UIPanGestureRecognizer()
+        navigationController.view.addGestureRecognizer(unrelatedPan)
+        #expect(
+            !recognizer.gestureRecognizer(
+                recognizer,
+                shouldRequireFailureOf: unrelatedPan
+            )
+        )
+    }
+
+    @Test("Nested scroll view inside a page view controller defers to page transitions correctly")
+    func nestedScrollViewInsidePageViewController() throws {
+        let fixture = PageViewControllerFixture()
+        fixture.showSecondPage()
+
+        let pageViewController = fixture.pageViewController
+        let pageScrollView = try #require(pageViewController.view.descendantScrollViews.first)
+        let nestedScrollView = UIScrollView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        nestedScrollView.contentSize = CGSize(width: 320, height: 960)
+        fixture.pages[1].view.addSubview(nestedScrollView)
+
+        let recognizer = InteractiveContainerPanGestureRecognizer()
+        #expect(
+            !recognizer.shouldBegin(
+                location: CGPoint(x: 160, y: 240),
+                velocity: CGPoint(x: 200, y: 0),
+                scrollViews: [nestedScrollView, pageScrollView]
+            )
+        )
+
+        fixture.showFirstPage()
+        let firstNestedScrollView = UIScrollView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        firstNestedScrollView.contentSize = CGSize(width: 320, height: 960)
+        fixture.pages[0].view.addSubview(firstNestedScrollView)
+        #expect(
+            recognizer.shouldBegin(
+                location: CGPoint(x: 160, y: 240),
+                velocity: CGPoint(x: 200, y: 0),
+                scrollViews: [firstNestedScrollView, pageScrollView]
+            )
+        )
+
+        firstNestedScrollView.contentSize = CGSize(width: 640, height: 960)
+        firstNestedScrollView.contentOffset.x = 100
+        #expect(
+            !recognizer.shouldBegin(
+                location: CGPoint(x: 160, y: 240),
+                velocity: CGPoint(x: 200, y: 0),
+                scrollViews: [firstNestedScrollView, pageScrollView]
+            )
+        )
+    }
+
+    @Test("Ancestor scroll view pan gesture is required to fail dynamically by the container pan")
+    func ancestorScrollViewPanRequiresFailureDynamically() {
+        let scrollView = UIScrollView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        let contentView = UIView(frame: scrollView.bounds)
+        scrollView.addSubview(contentView)
+
+        let unrelatedScrollView = UIScrollView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+
+        let recognizer = InteractiveContainerPanGestureRecognizer()
+        recognizer.trackedTouchView = contentView
+
+        #expect(
+            recognizer.gestureRecognizer(
+                recognizer,
+                shouldBeRequiredToFailBy: scrollView.panGestureRecognizer
+            )
+        )
+        #expect(
+            !recognizer.gestureRecognizer(
+                recognizer,
+                shouldBeRequiredToFailBy: unrelatedScrollView.panGestureRecognizer
+            )
+        )
     }
 }
 

@@ -8,6 +8,7 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
     var animator: SidebarTransitionAnimator? = nil
     var interactiveTransition: UIPercentDrivenInteractiveTransition? = nil
     var onTransitionStateChanged: (() -> Void)?
+    var onDismissed: (() -> Void)?
     var canPresent: (() -> Bool)?
     var isTrackingInteractivePresentation = false
     private let motion: SidebarPresentationMotion
@@ -36,13 +37,20 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
         source: UIViewController
     ) -> (any UIViewControllerAnimatedTransitioning)? {
         let animator = SidebarTransitionAnimator(sidebarWidth: sidebarWidth)
-        animator.onAnimationEnded = { [weak self] _ in
-            self?.isTrackingDismissGesture = false
-            self?.isTrackingInteractivePresentation = false
-            self?.overdragAnimator?.stopAnimation(true)
-            self?.overdragAnimator = nil
-            self?.interactiveTransition = nil
-            self?.onTransitionStateChanged?()
+        animator.onAnimationEnded = { [weak self, weak animator] completed in
+            guard let self else { return }
+            let didDismiss =
+                (animator?.isPresenting == true && !completed)
+                || (animator?.isPresenting == false && completed)
+            self.isTrackingDismissGesture = false
+            self.isTrackingInteractivePresentation = false
+            self.overdragAnimator?.stopAnimation(true)
+            self.overdragAnimator = nil
+            self.interactiveTransition = nil
+            if didDismiss {
+                self.onDismissed?()
+            }
+            self.onTransitionStateChanged?()
         }
         animator.isInteractiveTransition = interactiveTransition != nil
         animator.isPresenting = true
@@ -69,6 +77,10 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
                 return
             }
             presented?.dismiss(animated: true)
+        }
+        presentationController.onDismissed = { [weak self] in
+            self?.onDismissed?()
+            self?.onTransitionStateChanged?()
         }
         return presentationController
     }
@@ -107,10 +119,20 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
     func interruptToPresent() -> Bool {
         guard let animator, let activeAnimator = animator.activeAnimator else { return false }
 
+        let shouldReverse = !animator.isPresenting
+        if interactiveTransition == nil,
+            overdragAnimator == nil,
+            activeAnimator.isRunning,
+            activeAnimator.isReversed == shouldReverse
+        {
+            return true
+        }
+
         isTrackingDismissGesture = false
         stopOverdragAnimator()
 
         if let interactiveTransition {
+            interactiveTransition.timingCurve = nil
             interactiveTransition.pause()
             if animator.isPresenting {
                 interactiveTransition.finish()
@@ -119,7 +141,6 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
             }
         } else {
             activeAnimator.pauseAnimation()
-            let shouldReverse = !animator.isPresenting
             if activeAnimator.isReversed != shouldReverse {
                 activeAnimator.isReversed = shouldReverse
             }
@@ -129,32 +150,55 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
         return true
     }
 
-    func interruptToDismiss() -> Bool {
+    func interruptToDismiss(animated: Bool = true) -> Bool {
         guard let animator, let activeAnimator = animator.activeAnimator else { return false }
 
+        let shouldReverse = animator.isPresenting
+        if animated,
+            interactiveTransition == nil,
+            overdragAnimator == nil,
+            activeAnimator.isRunning,
+            activeAnimator.isReversed == shouldReverse
+        {
+            return true
+        }
+
         isTrackingDismissGesture = false
+        isTrackingInteractivePresentation = false
         stopOverdragAnimator()
         if let sidebarView = animator.activeSidebarView, sidebarView.transform != .identity {
-            let cancelAnimator = UIViewPropertyAnimator(
-                duration: SidebarPresentationMotion.overdragSettleDuration(
-                    for: motion.overdrag(for: sidebarView.transform, width: sidebarView.bounds.width),
-                    maxOverdrag: motion.presentationOverdrag
-                ),
-                curve: SidebarPresentationMotion.animationCurve
-            ) {
+            if animated {
+                let cancelAnimator = UIViewPropertyAnimator(
+                    duration: SidebarPresentationMotion.overdragSettleDuration(
+                        for: motion.overdrag(
+                            for: sidebarView.transform,
+                            width: sidebarView.bounds.width
+                        ),
+                        maxOverdrag: motion.presentationOverdrag
+                    ),
+                    curve: SidebarPresentationMotion.animationCurve
+                ) {
+                    sidebarView.transform = .identity
+                }
+                cancelAnimator.addCompletion { [weak self, weak cancelAnimator] _ in
+                    if self?.overdragAnimator === cancelAnimator {
+                        self?.overdragAnimator = nil
+                    }
+                }
+                overdragAnimator = cancelAnimator
+                cancelAnimator.startAnimation()
+            } else {
                 sidebarView.transform = .identity
             }
-            cancelAnimator.addCompletion { [weak self, weak cancelAnimator] _ in
-                if self?.overdragAnimator === cancelAnimator {
-                    self?.overdragAnimator = nil
-                }
-            }
-            overdragAnimator = cancelAnimator
-            cancelAnimator.startAnimation()
         }
 
         if let interactiveTransition {
+            interactiveTransition.timingCurve = nil
             interactiveTransition.pause()
+            if !animated {
+                interactiveTransition.update(animator.isPresenting ? 0 : 1)
+                interactiveTransition.completionSpeed = 100
+            }
             if animator.isPresenting {
                 interactiveTransition.cancel()
             } else {
@@ -162,9 +206,11 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
             }
         } else {
             activeAnimator.pauseAnimation()
-            let shouldReverse = animator.isPresenting
             if activeAnimator.isReversed != shouldReverse {
                 activeAnimator.isReversed = shouldReverse
+            }
+            if !animated {
+                activeAnimator.fractionComplete = 1
             }
             activeAnimator.continueAnimation(withTimingParameters: nil, durationFactor: 0)
         }
@@ -363,6 +409,7 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
 
             guard interactiveTransition == nil,
                 let presented,
+                presented.presentedViewController == nil,
                 !presented.isBeingPresented,
                 !presented.isBeingDismissed
             else {
@@ -526,6 +573,8 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
                         remainingDistance: remainingDistance,
                         velocity: velocity
                     )
+            } else {
+                interactiveTransition.timingCurve = nil
             }
             if shouldComplete {
                 interactiveTransition.finish()

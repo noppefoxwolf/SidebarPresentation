@@ -12,7 +12,11 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
         embeddedViewController?.isTransitioning == true
     }
 
-    public func present(from interaction: SidebarInteraction, isInteractive: Bool) {
+    public var isTrackingPresentPan: Bool {
+        embeddedViewController?.isTrackingPresentPan == true
+    }
+
+    public func present(from interaction: SidebarInteraction, animated: Bool, isInteractive: Bool) {
         guard let parent = interaction.delegate?.viewController(for: interaction) else { return }
 
         if let embeddedViewController,
@@ -21,7 +25,7 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
             if isInteractive {
                 embeddedViewController.beginInteractivePresentation()
             } else {
-                embeddedViewController.show(animated: true)
+                embeddedViewController.show(animated: animated)
             }
             interaction.updatePresentGestureState()
             return
@@ -57,7 +61,7 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
         if isInteractive {
             embedded.beginInteractivePresentation()
         } else {
-            embedded.show(animated: true)
+            embedded.show(animated: animated)
         }
         interaction.updatePresentGestureState()
     }
@@ -70,7 +74,7 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
         switch gesture.state {
         case .began:
             guard !isVisible, !isTransitioning else { return }
-            present(from: interaction, isInteractive: true)
+            present(from: interaction, animated: true, isInteractive: true)
 
         case .changed:
             guard let embeddedViewController else { return }

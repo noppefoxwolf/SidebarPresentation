@@ -4,7 +4,8 @@ import UIKit
 public protocol SidebarInteractionPresentation: AnyObject {
     var isVisible: Bool { get }
     var isTransitioning: Bool { get }
-    func present(from interaction: SidebarInteraction, isInteractive: Bool)
+    var isTrackingPresentPan: Bool { get }
+    func present(from interaction: SidebarInteraction, animated: Bool, isInteractive: Bool)
     func dismiss(from interaction: SidebarInteraction, animated: Bool)
     func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction)
     func detach()
@@ -13,6 +14,7 @@ public protocol SidebarInteractionPresentation: AnyObject {
 public extension SidebarInteractionPresentation {
     var isVisible: Bool { false }
     var isTransitioning: Bool { false }
+    var isTrackingPresentPan: Bool { false }
     func detach() {}
 }
 

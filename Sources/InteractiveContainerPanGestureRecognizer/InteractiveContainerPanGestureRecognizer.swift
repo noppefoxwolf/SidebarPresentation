@@ -55,4 +55,9 @@ package final class InteractiveContainerPanGestureRecognizer: UIPanGestureRecogn
         }
         return true
     }
+
+    package override func reset() {
+        super.reset()
+        trackedTouchView = nil
+    }
 }

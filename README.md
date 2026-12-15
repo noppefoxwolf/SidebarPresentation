@@ -119,7 +119,7 @@ final class ViewController: UIViewController, SidebarInteractionDelegate {
         sidebarInteraction.present()
     }
 
-    func viewController(for interaction: SidebarInteraction) -> UIViewController {
+    func viewController(for interaction: SidebarInteraction) -> UIViewController? {
         self
     }
 

@@ -10,5 +10,14 @@ public protocol SidebarInteractionDelegate: AnyObject, Sendable {
         _ interaction: SidebarInteraction,
         presentingViewControllerFor viewController: UIViewController
     ) -> UIViewController?
-    func viewController(for interaction: SidebarInteraction) -> UIViewController
+    func viewController(for interaction: SidebarInteraction) -> UIViewController?
+}
+
+public extension SidebarInteractionDelegate {
+    func sidebarInteraction(
+        _ interaction: SidebarInteraction,
+        widthForSidebar sidebarViewController: UIViewController
+    ) -> CGFloat {
+        SidebarTransitionController.defaultSidebarWidth
+    }
 }

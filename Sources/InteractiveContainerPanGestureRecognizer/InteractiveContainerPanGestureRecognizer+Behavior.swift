@@ -41,13 +41,13 @@ extension InteractiveContainerPanGestureRecognizer {
         /// Gives the custom pan priority when all ancestor scroll views are at their edges.
         static let scrollView = Behavior.custom { recognizer, event in
             switch event {
-            case .shouldReceive(let touch, _):
-                recognizer.requireScrollViewsToWait(for: touch.view)
-                return .ignore
+            case .shouldBeRequiredToFailBy(let other):
+                return recognizer.isAncestorScrollViewPanGesture(other) ? .allow : .ignore
 
             case .shouldBegin(_, _, let scrollViews):
                 return scrollViews.contains {
-                    !recognizer.isAtBoundary(of: $0)
+                    recognizer.pageViewController(owning: $0) == nil
+                        && !recognizer.isAtBoundary(of: $0)
                 } ? .deny : .ignore
 
             default:
@@ -58,30 +58,41 @@ extension InteractiveContainerPanGestureRecognizer {
         /// Gives a scroll-style page view controller priority when a page exists in the swipe direction.
         static let pageViewController = Behavior.custom { recognizer, event in
             guard case .shouldBegin(_, let velocity, let scrollViews) = event,
-                recognizer.matchesDirection(velocity),
-                let scrollView = scrollViews.first,
-                let pageViewController = recognizer.pageViewController(containing: scrollView),
-                let currentViewController = pageViewController.viewControllers?.first,
-                let dataSource = pageViewController.dataSource
+                recognizer.matchesDirection(velocity)
             else {
                 return .ignore
             }
 
-            let adjacentViewController: UIViewController?
-            switch recognizer.direction {
-            case .right, .down:
-                adjacentViewController = dataSource.pageViewController(
-                    pageViewController,
-                    viewControllerBefore: currentViewController
-                )
-            case .left, .up:
-                adjacentViewController = dataSource.pageViewController(
-                    pageViewController,
-                    viewControllerAfter: currentViewController
-                )
+            for pageViewController in scrollViews.compactMap({
+                recognizer.pageViewController(owning: $0)
+            }) {
+                guard recognizer.matchesOrientation(of: pageViewController),
+                    let currentViewController = pageViewController.viewControllers?.first,
+                    let dataSource = pageViewController.dataSource
+                else {
+                    continue
+                }
+
+                let adjacentViewController: UIViewController?
+                switch recognizer.direction {
+                case .right, .down:
+                    adjacentViewController = dataSource.pageViewController(
+                        pageViewController,
+                        viewControllerBefore: currentViewController
+                    )
+                case .left, .up:
+                    adjacentViewController = dataSource.pageViewController(
+                        pageViewController,
+                        viewControllerAfter: currentViewController
+                    )
+                }
+
+                if adjacentViewController != nil {
+                    return .deny
+                }
             }
 
-            return adjacentViewController == nil ? .ignore : .deny
+            return .ignore
         }
 
         /// Gives the system navigation pop transition priority over the custom pan.
@@ -278,11 +289,9 @@ extension InteractiveContainerPanGestureRecognizer {
     fileprivate func isNavigationTransitionGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool
     {
         guard
-            gestureRecognizer is UIPanGestureRecognizer
-                || gestureRecognizer is UIScreenEdgePanGestureRecognizer,
             let gestureView = gestureRecognizer.view,
             let navigationController = navigationController(containing: gestureView),
-            navigationController.view === gestureView,
+            gestureRecognizer === navigationController.interactivePopGestureRecognizer,
             navigationController.viewControllers.count > 1
         else {
             return false
@@ -318,23 +327,28 @@ extension InteractiveContainerPanGestureRecognizer {
         return scrollViews
     }
 
-    fileprivate func pageViewController(containing view: UIView?) -> UIPageViewController? {
-        var responder: UIResponder? = view
-
-        while let currentResponder = responder {
-            if let pageViewController = currentResponder as? UIPageViewController {
-                return pageViewController
-            }
-
-            responder = currentResponder.next
+    fileprivate func matchesOrientation(of pageViewController: UIPageViewController) -> Bool {
+        switch (pageViewController.navigationOrientation, direction) {
+        case (.horizontal, .left), (.horizontal, .right),
+            (.vertical, .up), (.vertical, .down):
+            return true
+        default:
+            return false
         }
-
-        return nil
     }
 
-    fileprivate func requireScrollViewsToWait(for view: UIView?) {
-        for scrollView in ancestorScrollViews(from: view) {
-            scrollView.panGestureRecognizer.require(toFail: self)
+    fileprivate func pageViewController(owning scrollView: UIScrollView) -> UIPageViewController? {
+        guard let pageViewController = scrollView.superview?.next as? UIPageViewController,
+            pageViewController.view === scrollView.superview
+        else {
+            return nil
+        }
+        return pageViewController
+    }
+
+    fileprivate func isAncestorScrollViewPanGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        ancestorScrollViews(from: trackedTouchView).contains {
+            $0.panGestureRecognizer === gestureRecognizer
         }
     }
 

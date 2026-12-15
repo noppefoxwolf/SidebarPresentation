@@ -3,7 +3,7 @@ import UIKit
 @MainActor
 final class TapActionInteraction: NSObject, UIInteraction {
     weak var view: UIView?
-    let action: @MainActor @Sendable () -> Void
+    let action: @MainActor () -> Void
     private lazy var tapGesture = UITapGestureRecognizer(target: self, action: #selector(onTap))
 
     var isEnabled: Bool = true {
@@ -12,7 +12,7 @@ final class TapActionInteraction: NSObject, UIInteraction {
         }
     }
 
-    init(action: @MainActor @escaping @Sendable () -> Void) {
+    init(action: @MainActor @escaping () -> Void) {
         self.action = action
         super.init()
     }
