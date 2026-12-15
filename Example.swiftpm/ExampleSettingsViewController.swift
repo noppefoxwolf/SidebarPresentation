@@ -1,10 +1,38 @@
 import UIKit
 
 @MainActor
+enum ExamplePresentationMode: Int, CaseIterable {
+    case embedded
+    case modal
+
+    var title: String {
+        switch self {
+        case .embedded:
+            return "Embedded"
+        case .modal:
+            return "Modal"
+        }
+    }
+}
+
+@MainActor
 final class ExampleSettings {
     static let shared = ExampleSettings()
+    static let didChangeNotification = Notification.Name("ExampleSettingsDidChange")
 
-    var isSidebarEnabled = true
+    var isSidebarEnabled = true {
+        didSet {
+            guard oldValue != isSidebarEnabled else { return }
+            NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
+        }
+    }
+
+    var presentationMode: ExamplePresentationMode = .embedded {
+        didSet {
+            guard oldValue != presentationMode else { return }
+            NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
+        }
+    }
 
     private init() {}
 }
@@ -13,6 +41,10 @@ final class ExampleSettings {
 final class ExampleSettingsViewController: UIViewController {
     private let settings = ExampleSettings.shared
     private let sidebarEnabledSwitch = UISwitch()
+    private let presentationModeControl = UISegmentedControl(
+        items: ExamplePresentationMode.allCases.map(\.title)
+    )
+    private var settingsObserver: (any NSObjectProtocol)?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -34,13 +66,26 @@ final class ExampleSettingsViewController: UIViewController {
             for: .valueChanged
         )
 
-        let sidebarEnabledRow = makeSwitchRow(
+        presentationModeControl.selectedSegmentIndex = settings.presentationMode.rawValue
+        presentationModeControl.accessibilityLabel = "Presentation Mode"
+        presentationModeControl.addTarget(
+            self,
+            action: #selector(presentationModeChanged),
+            for: .valueChanged
+        )
+
+        let sidebarEnabledRow = makeRow(
             title: "Enable Sidebar",
             detail: "Allow swiping from the edge to open the sidebar.",
             control: sidebarEnabledSwitch
         )
+        let presentationModeRow = makeRow(
+            title: "Presentation Mode",
+            detail: "Switch between .embedded and .modal sidebar presentations.",
+            control: presentationModeControl
+        )
 
-        let rows = UIStackView(arrangedSubviews: [sidebarEnabledRow])
+        let rows = UIStackView(arrangedSubviews: [sidebarEnabledRow, presentationModeRow])
         rows.axis = .vertical
         rows.spacing = 12
 
@@ -51,12 +96,33 @@ final class ExampleSettingsViewController: UIViewController {
             rows.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             view.trailingAnchor.constraint(equalTo: rows.trailingAnchor, constant: 16),
         ])
+
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: ExampleSettings.didChangeNotification,
+            object: settings,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.syncControls()
+            }
+        }
     }
 
-    private func makeSwitchRow(
+    isolated deinit {
+        if let settingsObserver {
+            NotificationCenter.default.removeObserver(settingsObserver)
+        }
+    }
+
+    private func syncControls() {
+        sidebarEnabledSwitch.isOn = settings.isSidebarEnabled
+        presentationModeControl.selectedSegmentIndex = settings.presentationMode.rawValue
+    }
+
+    private func makeRow(
         title: String,
         detail: String,
-        control: UISwitch
+        control: UIView
     ) -> UIView {
         let titleLabel = UILabel()
         titleLabel.font = .preferredFont(forTextStyle: .body)
@@ -84,6 +150,7 @@ final class ExampleSettingsViewController: UIViewController {
             trailing: 16
         )
         row.backgroundColor = .secondarySystemGroupedBackground
+        row.layer.cornerRadius = 12
         return row
     }
 
@@ -93,4 +160,12 @@ final class ExampleSettingsViewController: UIViewController {
         (tabBarController as? ExampleTabBarController)?.updateSidebarSettings()
     }
 
+    @objc
+    private func presentationModeChanged(_ sender: UISegmentedControl) {
+        guard let mode = ExamplePresentationMode(rawValue: sender.selectedSegmentIndex) else {
+            return
+        }
+        settings.presentationMode = mode
+        (tabBarController as? ExampleTabBarController)?.updateSidebarSettings()
+    }
 }

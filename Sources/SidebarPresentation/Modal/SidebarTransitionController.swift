@@ -7,8 +7,23 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
     let sidebarWidth: CGFloat
     var animator: SidebarTransitionAnimator? = nil
     var interactiveTransition: UIPercentDrivenInteractiveTransition? = nil
+    var onTransitionStateChanged: (() -> Void)?
+    var canPresent: (() -> Bool)?
+    var isTrackingInteractivePresentation = false
     private let motion: SidebarPresentationMotion
     private var overdragAnimator: UIViewPropertyAnimator? = nil
+    private var isTrackingDismissGesture = false
+    private var dismissPanStartProgress: CGFloat = 1
+    private var dismissPanStartOverdrag: CGFloat = 0
+
+    var isTransitioning: Bool {
+        animator?.activeAnimator != nil || overdragAnimator != nil || isTrackingDismissGesture
+    }
+
+    var isTargetingVisible: Bool {
+        guard let animator, let activeAnimator = animator.activeAnimator else { return false }
+        return animator.isPresenting ? !activeAnimator.isReversed : activeAnimator.isReversed
+    }
 
     public init(sidebarWidth: CGFloat = SidebarTransitionController.defaultSidebarWidth) {
         self.sidebarWidth = sidebarWidth
@@ -22,13 +37,17 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
     ) -> (any UIViewControllerAnimatedTransitioning)? {
         let animator = SidebarTransitionAnimator(sidebarWidth: sidebarWidth)
         animator.onAnimationEnded = { [weak self] _ in
+            self?.isTrackingDismissGesture = false
+            self?.isTrackingInteractivePresentation = false
             self?.overdragAnimator?.stopAnimation(true)
             self?.overdragAnimator = nil
             self?.interactiveTransition = nil
+            self?.onTransitionStateChanged?()
         }
         animator.isInteractiveTransition = interactiveTransition != nil
         animator.isPresenting = true
         self.animator = animator
+        onTransitionStateChanged?()
         return animator
     }
 
@@ -44,6 +63,12 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
         )
         presentationController.onDismissGesture = { [weak self, weak presented] gesture in
             self?.handleDismissGesture(gesture, presented: presented)
+        }
+        presentationController.onDimmingViewTap = { [weak self, weak presented] in
+            if self?.interruptToDismiss() == true {
+                return
+            }
+            presented?.dismiss(animated: true)
         }
         return presentationController
     }
@@ -64,6 +89,7 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
     )? {
         animator?.isPresenting = false
         animator?.isInteractiveTransition = interactiveTransition != nil
+        onTransitionStateChanged?()
         return animator
     }
 
@@ -76,6 +102,74 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
             return nil
         }
         return interactiveTransition
+    }
+
+    func interruptToPresent() -> Bool {
+        guard let animator, let activeAnimator = animator.activeAnimator else { return false }
+
+        isTrackingDismissGesture = false
+        stopOverdragAnimator()
+
+        if let interactiveTransition {
+            interactiveTransition.pause()
+            if animator.isPresenting {
+                interactiveTransition.finish()
+            } else {
+                interactiveTransition.cancel()
+            }
+        } else {
+            activeAnimator.pauseAnimation()
+            let shouldReverse = !animator.isPresenting
+            if activeAnimator.isReversed != shouldReverse {
+                activeAnimator.isReversed = shouldReverse
+            }
+            activeAnimator.continueAnimation(withTimingParameters: nil, durationFactor: 0)
+        }
+        onTransitionStateChanged?()
+        return true
+    }
+
+    func interruptToDismiss() -> Bool {
+        guard let animator, let activeAnimator = animator.activeAnimator else { return false }
+
+        isTrackingDismissGesture = false
+        stopOverdragAnimator()
+        if let sidebarView = animator.activeSidebarView, sidebarView.transform != .identity {
+            let cancelAnimator = UIViewPropertyAnimator(
+                duration: SidebarPresentationMotion.overdragSettleDuration(
+                    for: motion.overdrag(for: sidebarView.transform, width: sidebarView.bounds.width),
+                    maxOverdrag: motion.presentationOverdrag
+                ),
+                curve: SidebarPresentationMotion.animationCurve
+            ) {
+                sidebarView.transform = .identity
+            }
+            cancelAnimator.addCompletion { [weak self, weak cancelAnimator] _ in
+                if self?.overdragAnimator === cancelAnimator {
+                    self?.overdragAnimator = nil
+                }
+            }
+            overdragAnimator = cancelAnimator
+            cancelAnimator.startAnimation()
+        }
+
+        if let interactiveTransition {
+            interactiveTransition.pause()
+            if animator.isPresenting {
+                interactiveTransition.cancel()
+            } else {
+                interactiveTransition.finish()
+            }
+        } else {
+            activeAnimator.pauseAnimation()
+            let shouldReverse = animator.isPresenting
+            if activeAnimator.isReversed != shouldReverse {
+                activeAnimator.isReversed = shouldReverse
+            }
+            activeAnimator.continueAnimation(withTimingParameters: nil, durationFactor: 0)
+        }
+        onTransitionStateChanged?()
+        return true
     }
 
     func updateInteractivePresentation(translation: CGFloat, in referenceView: UIView?) {
@@ -128,24 +222,9 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
             return
         }
 
-        let currentOverdrag = motion.overdrag(for: toView.transform, width: width)
-        let settleAnimator = motion.makeOverdragSettleAnimator(
-            overdrag: currentOverdrag,
-            fallbackDuration: SidebarPresentationMotion.overdragSettleDuration(
-                for: currentOverdrag,
-                maxOverdrag: motion.presentationOverdrag
-            )
-        )
-        settleAnimator.addAnimations {
-            toView.transform = .identity
-        }
-        settleAnimator.addCompletion { [weak self, weak interactiveTransition, weak toView] _ in
-            self?.overdragAnimator = nil
-            toView?.superview?.setNeedsLayout()
+        settleOverdrag(on: toView, width: width) { [weak interactiveTransition] in
             interactiveTransition?.finish()
         }
-        overdragAnimator = settleAnimator
-        settleAnimator.startAnimation()
     }
 
     func cancelInteractivePresentation() {
@@ -177,8 +256,73 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
         interactiveTransition?.cancel()
     }
 
+    private func settleOverdrag(
+        on sidebarView: UIView,
+        width: CGFloat,
+        completion: @escaping @MainActor () -> Void
+    ) {
+        let currentOverdrag = motion.overdrag(for: sidebarView.transform, width: width)
+        let settleAnimator = motion.makeOverdragSettleAnimator(
+            overdrag: currentOverdrag,
+            fallbackDuration: SidebarPresentationMotion.overdragSettleDuration(
+                for: currentOverdrag,
+                maxOverdrag: motion.presentationOverdrag
+            )
+        )
+        settleAnimator.addAnimations {
+            sidebarView.transform = .identity
+        }
+        settleAnimator.addCompletion { [weak self, weak settleAnimator, weak sidebarView] _ in
+            guard let self, self.overdragAnimator === settleAnimator else { return }
+            self.overdragAnimator = nil
+            sidebarView?.superview?.setNeedsLayout()
+            completion()
+        }
+        overdragAnimator = settleAnimator
+        settleAnimator.startAnimation()
+    }
+
+    private func stopOverdragAnimator() {
+        guard let overdragAnimator else { return }
+        overdragAnimator.stopAnimation(true)
+        self.overdragAnimator = nil
+    }
+
+    private func stopOverdragAnimatorAndCaptureOverdrag(width: CGFloat) -> CGFloat {
+        let sidebarView = animator?.activeSidebarView
+        let capturedOverdrag: CGFloat
+        if let sidebarView {
+            if overdragAnimator?.isRunning == true,
+                let presentationTransform = sidebarView.layer.presentation()?.affineTransform()
+            {
+                capturedOverdrag = motion.overdrag(for: presentationTransform, width: width)
+            } else {
+                capturedOverdrag = motion.overdrag(for: sidebarView.transform, width: width)
+            }
+        } else {
+            capturedOverdrag = 0
+        }
+
+        stopOverdragAnimator()
+        sidebarView?.transform = motion.overdragTransform(overdrag: capturedOverdrag, width: width)
+        return capturedOverdrag
+    }
+
+    private func currentPresentationProgress(for animator: SidebarTransitionAnimator) -> CGFloat {
+        let fraction: CGFloat
+        if let interactiveTransition {
+            fraction = interactiveTransition.percentComplete
+        } else if let activeAnimator = animator.activeAnimator {
+            let raw = activeAnimator.fractionComplete
+            fraction = activeAnimator.isReversed ? (1 - raw) : raw
+        } else {
+            return animator.isPresenting ? 0 : 1
+        }
+        return animator.isPresenting ? fraction : (1 - fraction)
+    }
+
     private func effectiveSidebarWidth(in referenceView: UIView?) -> CGFloat {
-        let targetView = animator?.preparedToView?.superview ?? referenceView
+        let targetView = animator?.activeSidebarView?.superview ?? referenceView
         let bounds = targetView?.bounds ?? .zero
         guard bounds.width > 0 else { return sidebarWidth }
         let leadingSafeAreaInset = targetView?.safeAreaInsets.left ?? 0
@@ -192,41 +336,216 @@ public final class SidebarTransitionController: NSObject, UIViewControllerTransi
         _ gesture: UIPanGestureRecognizer,
         presented: UIViewController?
     ) {
-        let translation = gesture.translation(in: gesture.view).x
-        let fractionCompleted = SidebarGestureMetrics.dismissalProgress(
-            translation: translation,
-            width: effectiveSidebarWidth(in: gesture.view)
-        )
+        let width = effectiveSidebarWidth(in: gesture.view)
 
         switch gesture.state {
         case .began:
-            guard interactiveTransition == nil, let presented else { return }
+            guard !isTrackingInteractivePresentation else { return }
+            if let animator, let activeAnimator = animator.activeAnimator {
+                let capturedOverdrag = stopOverdragAnimatorAndCaptureOverdrag(width: width)
+                if let interactiveTransition {
+                    interactiveTransition.pause()
+                    let fraction = interactiveTransition.percentComplete
+                    dismissPanStartProgress = animator.isPresenting ? fraction : (1 - fraction)
+                } else {
+                    activeAnimator.pauseAnimation()
+                    if activeAnimator.isReversed {
+                        activeAnimator.isReversed = false
+                    }
+                    let fraction = activeAnimator.fractionComplete
+                    dismissPanStartProgress = animator.isPresenting ? fraction : (1 - fraction)
+                }
+                dismissPanStartOverdrag = capturedOverdrag
+                isTrackingDismissGesture = true
+                onTransitionStateChanged?()
+                return
+            }
+
+            guard interactiveTransition == nil,
+                let presented,
+                !presented.isBeingPresented,
+                !presented.isBeingDismissed
+            else {
+                return
+            }
 
             let interaction = UIPercentDrivenInteractiveTransition()
             interaction.completionCurve = .easeOut
             interactiveTransition = interaction
+            dismissPanStartProgress = 1
+            dismissPanStartOverdrag = 0
+            isTrackingDismissGesture = true
             presented.dismiss(animated: true)
 
         case .changed:
-            interactiveTransition?.update(fractionCompleted)
+            guard isTrackingDismissGesture, let animator else { return }
+            let startTranslation =
+                dismissPanStartProgress * width
+                + SidebarGestureMetrics.presentationExcess(
+                    forOverdrag: dismissPanStartOverdrag,
+                    maxOverdrag: motion.presentationOverdrag
+                )
+            let effectiveTranslation = startTranslation + gesture.translation(in: gesture.view).x
+            let presentationProgress = SidebarGestureMetrics.presentationProgress(
+                translation: effectiveTranslation,
+                width: width
+            )
+            let overdrag = SidebarGestureMetrics.presentationOverdrag(
+                translation: effectiveTranslation,
+                width: width
+            )
+            let fraction = animator.isPresenting ? presentationProgress : (1 - presentationProgress)
+
+            if let interactiveTransition {
+                interactiveTransition.update(fraction)
+            } else {
+                animator.activeAnimator?.fractionComplete = fraction
+            }
+            animator.activeSidebarView?.transform = motion.overdragTransform(
+                overdrag: overdrag,
+                width: width
+            )
 
         case .ended:
-            guard let interactiveTransition else { return }
+            guard isTrackingDismissGesture, let animator else { return }
+            isTrackingDismissGesture = false
+            let startTranslation =
+                dismissPanStartProgress * width
+                + SidebarGestureMetrics.presentationExcess(
+                    forOverdrag: dismissPanStartOverdrag,
+                    maxOverdrag: motion.presentationOverdrag
+                )
+            let effectiveTranslation = startTranslation + gesture.translation(in: gesture.view).x
+            let presentationProgress = SidebarGestureMetrics.presentationProgress(
+                translation: effectiveTranslation,
+                width: width
+            )
             let velocity = gesture.velocity(in: gesture.view).x
-            if SidebarGestureMetrics.shouldFinishDismissal(
+            let shouldPresent =
+                (canPresent?() ?? true)
+                && SidebarGestureMetrics.shouldPresent(
+                    velocity: velocity,
+                    progress: presentationProgress
+                )
+            finishTrackedTransition(
+                animator: animator,
+                shouldPresent: shouldPresent,
+                presentationProgress: presentationProgress,
                 velocity: velocity,
-                progress: fractionCompleted
-            ) {
-                interactiveTransition.finish()
-            } else {
-                interactiveTransition.cancel()
-            }
+                width: width
+            )
 
         case .cancelled, .failed:
-            interactiveTransition?.cancel()
+            guard isTrackingDismissGesture, let animator else { return }
+            isTrackingDismissGesture = false
+            let presentationProgress = currentPresentationProgress(for: animator)
+            let shouldPresent =
+                (canPresent?() ?? true)
+                && presentationProgress >= SidebarPresentationMotion.completionThreshold
+            finishTrackedTransition(
+                animator: animator,
+                shouldPresent: shouldPresent,
+                presentationProgress: presentationProgress,
+                velocity: 0,
+                width: width
+            )
 
         default:
             break
         }
+    }
+
+    private func finishTrackedTransition(
+        animator: SidebarTransitionAnimator,
+        shouldPresent: Bool,
+        presentationProgress: CGFloat,
+        velocity: CGFloat,
+        width: CGFloat
+    ) {
+        let shouldComplete = shouldPresent == animator.isPresenting
+
+        if let sidebarView = animator.activeSidebarView, sidebarView.transform != .identity {
+            if shouldPresent {
+                settleOverdrag(on: sidebarView, width: width) { [weak self, weak animator] in
+                    guard let self, let animator else { return }
+                    self.resumeTransition(
+                        animator: animator,
+                        shouldComplete: shouldComplete,
+                        shouldPresent: true,
+                        presentationProgress: presentationProgress,
+                        velocity: velocity,
+                        width: width
+                    )
+                }
+                onTransitionStateChanged?()
+                return
+            } else {
+                let currentOverdrag = motion.overdrag(for: sidebarView.transform, width: width)
+                let cancelAnimator = UIViewPropertyAnimator(
+                    duration: SidebarPresentationMotion.overdragSettleDuration(
+                        for: currentOverdrag,
+                        maxOverdrag: motion.presentationOverdrag
+                    ),
+                    curve: SidebarPresentationMotion.animationCurve
+                ) {
+                    sidebarView.transform = .identity
+                }
+                cancelAnimator.addCompletion { [weak self, weak cancelAnimator] _ in
+                    if self?.overdragAnimator === cancelAnimator {
+                        self?.overdragAnimator = nil
+                    }
+                }
+                overdragAnimator = cancelAnimator
+                cancelAnimator.startAnimation()
+            }
+        }
+
+        resumeTransition(
+            animator: animator,
+            shouldComplete: shouldComplete,
+            shouldPresent: shouldPresent,
+            presentationProgress: presentationProgress,
+            velocity: velocity,
+            width: width
+        )
+    }
+
+    private func resumeTransition(
+        animator: SidebarTransitionAnimator,
+        shouldComplete: Bool,
+        shouldPresent: Bool,
+        presentationProgress: CGFloat,
+        velocity: CGFloat,
+        width: CGFloat
+    ) {
+        if let interactiveTransition {
+            if shouldPresent {
+                let remainingDistance = (1 - presentationProgress) * width
+                interactiveTransition.timingCurve =
+                    SidebarPresentationMotion.slideSpringTimingParameters(
+                        remainingDistance: remainingDistance,
+                        velocity: velocity
+                    )
+            }
+            if shouldComplete {
+                interactiveTransition.finish()
+            } else {
+                interactiveTransition.cancel()
+            }
+        } else if let activeAnimator = animator.activeAnimator {
+            activeAnimator.isReversed = !shouldComplete
+            let timingParameters: (any UITimingCurveProvider)? =
+                shouldPresent
+                ? SidebarPresentationMotion.slideSpringTimingParameters(
+                    remainingDistance: (1 - presentationProgress) * width,
+                    velocity: velocity
+                )
+                : nil
+            activeAnimator.continueAnimation(
+                withTimingParameters: timingParameters,
+                durationFactor: 0
+            )
+        }
+        onTransitionStateChanged?()
     }
 }

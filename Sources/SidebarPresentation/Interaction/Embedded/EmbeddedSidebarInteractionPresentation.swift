@@ -8,6 +8,10 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
         embeddedViewController?.isVisible == true
     }
 
+    public var isTransitioning: Bool {
+        embeddedViewController?.isTransitioning == true
+    }
+
     public func present(from interaction: SidebarInteraction, isInteractive: Bool) {
         guard let parent = interaction.delegate?.viewController(for: interaction) else { return }
 
@@ -36,8 +40,11 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
             sidebarViewController: viewController,
             sidebarWidth: sidebarWidth(for: viewController, interaction: interaction)
         )
-        embedded.onVisibilityChanged = { [weak interaction] _ in
+        embedded.onStateChanged = { [weak interaction] in
             interaction?.updatePresentGestureState()
+        }
+        embedded.canPresent = { [weak interaction] in
+            interaction?.shouldBeginPresentPanGesture() ?? false
         }
 
         parent.addChild(embedded)
@@ -60,36 +67,26 @@ public final class EmbeddedSidebarInteractionPresentation: SidebarInteractionPre
     }
 
     public func handlePan(_ gesture: UIPanGestureRecognizer, in interaction: SidebarInteraction) {
-        guard !isVisible, embeddedViewController?.isAnimatingToVisible != true else { return }
-
         switch gesture.state {
         case .began:
+            guard !isVisible, !isTransitioning else { return }
             present(from: interaction, isInteractive: true)
 
         case .changed:
             guard let embeddedViewController else { return }
-            let translation = gesture.translation(in: gesture.view).x
-            let width = embeddedViewController.effectiveSidebarWidth
-            let progress = SidebarGestureMetrics.presentationProgress(
-                translation: translation,
-                width: width
+            embeddedViewController.updateInteractivePresentation(
+                translation: gesture.translation(in: gesture.view).x
             )
-            let overdrag = SidebarGestureMetrics.presentationOverdrag(
-                translation: translation,
-                width: width
-            )
-            embeddedViewController.updateInteractivePresentation(progress, overdrag: overdrag)
 
         case .ended:
             guard let embeddedViewController else { return }
             let velocity = gesture.velocity(in: gesture.view).x
-            let progress = SidebarGestureMetrics.presentationProgress(
-                translation: gesture.translation(in: gesture.view).x,
-                width: embeddedViewController.effectiveSidebarWidth
+            embeddedViewController.updateInteractivePresentation(
+                translation: gesture.translation(in: gesture.view).x
             )
             if SidebarGestureMetrics.shouldFinishPresentation(
                 velocity: velocity,
-                progress: progress
+                progress: embeddedViewController.currentPresentationProgress
             ) {
                 embeddedViewController.finishInteractivePresentation(velocity: velocity)
             } else {

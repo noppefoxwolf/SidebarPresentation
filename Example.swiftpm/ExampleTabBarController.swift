@@ -1,12 +1,19 @@
 import AlternativeSidebar
+import SidebarPresentation
 import UIKit
 
 @MainActor
-final class ExampleTabBarController: UITabBarController {
+final class ExampleTabBarController: UITabBarController, SidebarInteractionDelegate {
+    private lazy var modalSidebarInteraction = SidebarInteraction(
+        delegate: self,
+        presentation: .modal
+    )
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
         mode = .tabSidebar
+        view.addInteraction(modalSidebarInteraction)
 
         let plainViewController = UINavigationController(
             rootViewController: PlainViewController()
@@ -100,7 +107,7 @@ final class ExampleTabBarController: UITabBarController {
             )
         }
     }
-    
+
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
         configureSidebar()
@@ -123,11 +130,30 @@ final class ExampleTabBarController: UITabBarController {
 
     func presentSidebar() {
         updateSidebarSettings()
-        preferredSidebar.isHidden.toggle()
+        switch ExampleSettings.shared.presentationMode {
+        case .embedded:
+            preferredSidebar.isHidden.toggle()
+        case .modal:
+            if modalSidebarInteraction.presentation.isVisible {
+                modalSidebarInteraction.dismiss()
+            } else {
+                modalSidebarInteraction.present()
+            }
+        }
     }
 
     func updateSidebarSettings() {
-        self.alternativeSidebar?.isEnabled = ExampleSettings.shared.isSidebarEnabled
+        let isEnabled = ExampleSettings.shared.isSidebarEnabled
+        let mode = ExampleSettings.shared.presentationMode
+
+        alternativeSidebar?.isEnabled = isEnabled && mode == .embedded
+        modalSidebarInteraction.isEnabled = isEnabled && mode == .modal
+
+        if mode == .embedded {
+            modalSidebarInteraction.dismiss(animated: false)
+        } else if let alternativeSidebar, !alternativeSidebar.isHidden {
+            alternativeSidebar.isHidden = true
+        }
     }
 
     var sidebarHeaderConfiguration: UIContentConfiguration {
@@ -141,7 +167,7 @@ final class ExampleTabBarController: UITabBarController {
 
     var sidebarFooterConfiguration: UIContentConfiguration {
         var configuration = UIListContentConfiguration.footer()
-        configuration.text = "Swipe right to close"
+        configuration.text = "Swipe left to close"
         return configuration
     }
 
@@ -150,10 +176,99 @@ final class ExampleTabBarController: UITabBarController {
         sidebar.headerContentConfiguration = sidebarHeaderConfiguration
         sidebar.footerContentConfiguration = sidebarFooterConfiguration
         sidebar.bottomBarView = ExampleSidebarBottomView()
-        
-        alternativeSidebar!.isEnabled = ExampleSettings.shared.isSidebarEnabled
-        alternativeSidebar!.headerContentConfiguration = sidebarHeaderConfiguration
-        alternativeSidebar!.footerContentConfiguration = sidebarFooterConfiguration
-        alternativeSidebar!.bottomBarView = ExampleSidebarBottomView()
+
+        alternativeSidebar?.headerContentConfiguration = sidebarHeaderConfiguration
+        alternativeSidebar?.footerContentConfiguration = sidebarFooterConfiguration
+        alternativeSidebar?.bottomBarView = ExampleSidebarBottomView()
+        updateSidebarSettings()
+    }
+
+    func viewController(for interaction: SidebarInteraction) -> UIViewController {
+        self
+    }
+
+    func sidebarInteraction(
+        _ interaction: SidebarInteraction,
+        widthForSidebar sidebarViewController: UIViewController
+    ) -> CGFloat {
+        280
+    }
+
+    func sidebarInteraction(
+        _ interaction: SidebarInteraction,
+        presentingViewControllerFor viewController: UIViewController
+    ) -> UIViewController? {
+        let sidebar = ExampleModalSidebarViewController(
+            tabs: tabs,
+            selectedTab: selectedTab,
+            onSelectTab: { [weak self] tab in
+                self?.selectedTab = tab
+                self?.modalSidebarInteraction.dismiss()
+            },
+            onDismiss: { [weak self] in
+                self?.modalSidebarInteraction.dismiss()
+            }
+        )
+        return UINavigationController(rootViewController: sidebar)
+    }
+}
+
+@MainActor
+private final class ExampleModalSidebarViewController: UITableViewController {
+    private let tabs: [UITab]
+    private let selectedTabIdentifier: String?
+    private let onSelectTab: @MainActor (UITab) -> Void
+    private let onDismiss: @MainActor () -> Void
+
+    init(
+        tabs: [UITab],
+        selectedTab: UITab?,
+        onSelectTab: @escaping @MainActor (UITab) -> Void,
+        onDismiss: @escaping @MainActor () -> Void
+    ) {
+        self.tabs = tabs
+        selectedTabIdentifier = selectedTab?.identifier
+        self.onSelectTab = onSelectTab
+        self.onDismiss = onDismiss
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Modal Sidebar"
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            systemItem: .close,
+            primaryAction: UIAction { [weak self] _ in
+                self?.onDismiss()
+            }
+        )
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "TabCell")
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        tabs.count
+    }
+
+    override func tableView(
+        _ tableView: UITableView,
+        cellForRowAt indexPath: IndexPath
+    ) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "TabCell", for: indexPath)
+        let tab = tabs[indexPath.row]
+        var content = cell.defaultContentConfiguration()
+        content.text = tab.title
+        content.image = tab.image
+        cell.contentConfiguration = content
+        cell.accessoryType = tab.identifier == selectedTabIdentifier ? .checkmark : .none
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        onSelectTab(tabs[indexPath.row])
     }
 }

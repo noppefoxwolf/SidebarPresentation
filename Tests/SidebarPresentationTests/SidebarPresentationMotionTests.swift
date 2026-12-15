@@ -50,6 +50,103 @@ struct SidebarPresentationMotionTests {
         #expect(largeDrag < SidebarPresentationMotion.maxPresentationOverdrag)
     }
 
+    @Test("Presentation excess inverts rubber-band overdrag and clamps boundary values")
+    func presentationExcess() {
+        #expect(SidebarGestureMetrics.presentationExcess(forOverdrag: -5) == 0)
+        #expect(SidebarGestureMetrics.presentationExcess(forOverdrag: 0) == 0)
+        #expect(SidebarGestureMetrics.presentationExcess(forOverdrag: 10, maxOverdrag: 0) == 0)
+        #expect(SidebarGestureMetrics.presentationExcess(forOverdrag: 10) == 20)
+
+        let excess = SidebarGestureMetrics.presentationExcess(forOverdrag: 10)
+        let roundTrip = SidebarGestureMetrics.presentationOverdrag(
+            translation: 320 + excess,
+            width: 320
+        )
+        #expect(abs(roundTrip - 10) < 0.0001)
+
+        let nearMaxExcess = SidebarGestureMetrics.presentationExcess(
+            forOverdrag: 19.999,
+            maxOverdrag: 20
+        )
+        #expect(nearMaxExcess == 200)
+        #expect(
+            SidebarGestureMetrics.presentationExcess(forOverdrag: 25, maxOverdrag: 20) == 200
+        )
+    }
+
+    @Test("Bidirectional flick decisions prioritize flick velocity over position")
+    func bidirectionalFlickDecision() {
+        #expect(SidebarGestureMetrics.shouldPresent(velocity: 400, progress: 0.1) == true)
+        #expect(SidebarGestureMetrics.shouldPresent(velocity: -400, progress: 0.9) == false)
+        #expect(SidebarGestureMetrics.shouldPresent(velocity: 20, progress: 0.4) == false)
+        #expect(SidebarGestureMetrics.shouldPresent(velocity: -20, progress: 0.6) == true)
+
+        #expect(
+            SidebarGestureMetrics.shouldFinishPresentation(velocity: -400, progress: 0.8) == false
+        )
+        #expect(
+            SidebarGestureMetrics.shouldFinishDismissal(velocity: 400, progress: 0.8) == false
+        )
+        #expect(
+            SidebarGestureMetrics.shouldFinishDismissal(velocity: -400, progress: 0.2) == true
+        )
+    }
+
+    @Test("Embedded sidebar supports interrupting presentation and dismissal")
+    func embeddedInterruptibleTransitions() {
+        let sidebar = UIViewController()
+        let embedded = SidebarEmbeddedViewController(
+            sidebarViewController: sidebar,
+            sidebarWidth: 320
+        )
+        embedded.view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        embedded.view.layoutIfNeeded()
+
+        #expect(embedded.isVisible == false)
+        #expect(embedded.isTransitioning == false)
+        #expect(embedded.isDismissPanGestureEnabled == false)
+
+        embedded.show(animated: true)
+        #expect(embedded.isVisible == true)
+        #expect(embedded.isTransitioning == true)
+        #expect(embedded.isDismissPanGestureEnabled == true)
+
+        embedded.hide(animated: true)
+        #expect(embedded.isVisible == false)
+        #expect(embedded.isTransitioning == true)
+        #expect(embedded.isDismissPanGestureEnabled == true)
+
+        embedded.show(animated: true)
+        #expect(embedded.isVisible == true)
+        #expect(embedded.isTransitioning == true)
+
+        embedded.hide(animated: false)
+        #expect(embedded.isVisible == false)
+        #expect(embedded.isTransitioning == false)
+        #expect(embedded.isDismissPanGestureEnabled == false)
+    }
+
+    @Test("Embedded programmatic hide cancels active interactive pan updates")
+    func embeddedPanCancelledByProgrammaticHide() {
+        let sidebar = UIViewController()
+        let embedded = SidebarEmbeddedViewController(
+            sidebarViewController: sidebar,
+            sidebarWidth: 320
+        )
+        embedded.view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        embedded.view.layoutIfNeeded()
+
+        embedded.beginInteractivePresentation()
+        embedded.updateInteractivePresentation(translation: 160)
+        #expect(abs(embedded.currentPresentationProgress - 0.5) < 0.001)
+
+        embedded.hide(animated: false)
+        #expect(embedded.currentPresentationProgress == 0)
+
+        embedded.updateInteractivePresentation(translation: 240)
+        #expect(embedded.currentPresentationProgress == 0)
+    }
+
     @Test("Overdrag settle duration scales smoothly up to max overdrag")
     func overdragSettleDuration() {
         #expect(SidebarPresentationMotion.overdragSettleDuration(for: 0) == 0)
