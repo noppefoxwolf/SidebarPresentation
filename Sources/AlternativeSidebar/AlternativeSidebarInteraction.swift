@@ -173,9 +173,8 @@ final class AlternativeSidebarInteraction: NSObject, SidebarInteractionDelegate,
         viewController.onDismissRequested = { [weak self] in
             self?.sidebarInteraction.dismiss()
         }
-        let navigationController = UINavigationController(rootViewController: viewController)
         presentedSidebarViewController = viewController
-        return navigationController
+        return viewController
     }
 
     private func didSelect(tab: UITab) {

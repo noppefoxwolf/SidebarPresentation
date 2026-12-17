@@ -237,6 +237,13 @@ private final class ExampleModalSidebarViewController: UITableViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
+    #if canImport(UIKit, _version: 9127.0.85)
+    @available(iOS 27.1, *)
+    override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
+        .disabled
+    }
+    #endif
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Modal Sidebar"

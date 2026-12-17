@@ -13,8 +13,16 @@ extension AlternativeSidebarViewController {
     func configureLayout() {
         materialBackgroundView.contentView.addSubview(contentContainerView)
         contentContainerView.addSubview(collectionView)
+        contentContainerView.addSubview(topBarViewContainer)
+        topBarViewContainer.addSubview(closeButton)
         contentContainerView.addSubview(bottomBarViewContainer)
 
+        topBarViewContainer.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 8,
+            leading: 16,
+            bottom: 8,
+            trailing: 16
+        )
         bottomBarViewContainer.directionalLayoutMargins = NSDirectionalEdgeInsets(
             top: 8,
             leading: 12,
@@ -24,6 +32,8 @@ extension AlternativeSidebarViewController {
 
         contentContainerView.translatesAutoresizingMaskIntoConstraints = false
         collectionView.translatesAutoresizingMaskIntoConstraints = false
+        topBarViewContainer.translatesAutoresizingMaskIntoConstraints = false
+        closeButton.translatesAutoresizingMaskIntoConstraints = false
         bottomBarViewContainer.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             contentContainerView.topAnchor.constraint(
@@ -42,6 +52,26 @@ extension AlternativeSidebarViewController {
             collectionView.leadingAnchor.constraint(equalTo: contentContainerView.leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: contentContainerView.trailingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: contentContainerView.bottomAnchor),
+            topBarViewContainer.topAnchor.constraint(
+                equalTo: contentContainerView.safeAreaLayoutGuide.topAnchor
+            ),
+            topBarViewContainer.leadingAnchor.constraint(
+                equalTo: contentContainerView.leadingAnchor
+            ),
+            topBarViewContainer.trailingAnchor.constraint(
+                equalTo: contentContainerView.trailingAnchor
+            ),
+            closeButton.topAnchor.constraint(
+                equalTo: topBarViewContainer.layoutMarginsGuide.topAnchor
+            ),
+            closeButton.bottomAnchor.constraint(
+                equalTo: topBarViewContainer.layoutMarginsGuide.bottomAnchor
+            ),
+            closeButton.trailingAnchor.constraint(
+                equalTo: topBarViewContainer.layoutMarginsGuide.trailingAnchor
+            ),
+            closeButton.widthAnchor.constraint(equalToConstant: 44),
+            closeButton.heightAnchor.constraint(equalToConstant: 44),
             bottomBarViewContainer.leadingAnchor.constraint(
                 equalTo: contentContainerView.leadingAnchor
             ),
@@ -55,10 +85,15 @@ extension AlternativeSidebarViewController {
         bottomBarViewContainer.isHidden = true
 
         if #available(iOS 26.0, *) {
-            let interaction = UIScrollEdgeElementContainerInteraction()
-            interaction.scrollView = collectionView
-            interaction.edge = .bottom
-            bottomBarViewContainer.addInteraction(interaction)
+            let topInteraction = UIScrollEdgeElementContainerInteraction()
+            topInteraction.scrollView = collectionView
+            topInteraction.edge = .top
+            topBarViewContainer.addInteraction(topInteraction)
+
+            let bottomInteraction = UIScrollEdgeElementContainerInteraction()
+            bottomInteraction.scrollView = collectionView
+            bottomInteraction.edge = .bottom
+            bottomBarViewContainer.addInteraction(bottomInteraction)
         }
     }
 
@@ -96,7 +131,7 @@ extension AlternativeSidebarViewController {
     func updateBottomBarView() {
         guard isViewLoaded else { return }
         updateBottomBarViewLayout()
-        updateCollectionViewInsetsForBottomBar()
+        updateCollectionViewInsetsForBars()
         view.setNeedsLayout()
     }
 }

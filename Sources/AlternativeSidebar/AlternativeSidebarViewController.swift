@@ -47,6 +47,8 @@ public final class AlternativeSidebarViewController: UIViewController {
         view as! UIVisualEffectView
     }
 
+    internal let topBarViewContainer = UIView()
+    internal let closeButton = UIButton(type: .system)
     internal let bottomBarViewContainer = UIView()
     internal var bottomBarViewConstraints: [NSLayoutConstraint] = []
     internal let contentContainerView = UIView()
@@ -79,9 +81,20 @@ public final class AlternativeSidebarViewController: UIViewController {
 
         collectionView = UICollectionView(
             frame: .zero,
-            collectionViewLayout: UICollectionViewCompositionalLayout.list(
-                using: layoutConfiguration
-            )
+            collectionViewLayout: UICollectionViewCompositionalLayout { _, layoutEnvironment in
+                let section = NSCollectionLayoutSection.list(
+                    using: layoutConfiguration,
+                    layoutEnvironment: layoutEnvironment
+                )
+                let horizontalInset = max(
+                    section.contentInsets.leading,
+                    section.contentInsets.trailing,
+                    16
+                )
+                section.contentInsets.leading = horizontalInset
+                section.contentInsets.trailing = horizontalInset
+                return section
+            }
         )
 
         super.init(nibName: nil, bundle: nil)
@@ -127,6 +140,7 @@ public final class AlternativeSidebarViewController: UIViewController {
         configureCloseButton()
         configureCollectionView()
         configureLayout()
+        setContentScrollView(collectionView, for: .top)
         setContentScrollView(collectionView, for: .bottom)
         applySnapshot()
         updateBottomBarView()
@@ -135,10 +149,16 @@ public final class AlternativeSidebarViewController: UIViewController {
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
 
-        updateCollectionViewInsetsForBottomBar()
+        updateCollectionViewInsetsForBars()
     }
 
-    func updateCollectionViewInsetsForBottomBar() {
+    func updateCollectionViewInsetsForBars() {
+        let topBarInset = max(
+            topBarViewContainer.bounds.height,
+            topBarViewContainer.systemLayoutSizeFitting(
+                UIView.layoutFittingCompressedSize
+            ).height
+        )
         let bottomBarInset = bottomBarViewContainer.isHidden
             ? 0
             : max(
@@ -147,32 +167,41 @@ public final class AlternativeSidebarViewController: UIViewController {
                     UIView.layoutFittingCompressedSize
                 ).height
             )
-        guard abs(collectionView.contentInset.bottom - bottomBarInset) > 0.5
+        guard abs(collectionView.contentInset.top - topBarInset) > 0.5
+            || abs(collectionView.verticalScrollIndicatorInsets.top - topBarInset) > 0.5
+            || abs(collectionView.contentInset.bottom - bottomBarInset) > 0.5
             || abs(collectionView.verticalScrollIndicatorInsets.bottom - bottomBarInset) > 0.5
         else {
             return
         }
 
         var contentInsets = collectionView.contentInset
+        contentInsets.top = topBarInset
         contentInsets.bottom = bottomBarInset
         collectionView.contentInset = contentInsets
 
         var indicatorInsets = collectionView.verticalScrollIndicatorInsets
+        indicatorInsets.top = topBarInset
         indicatorInsets.bottom = bottomBarInset
         collectionView.verticalScrollIndicatorInsets = indicatorInsets
     }
 
     private func configureCloseButton() {
-        let closeButton = UIBarButtonItem(
-            image: UIImage(systemName: "platter.filled.bottom.iphone"),
-            style: .plain,
-            target: nil,
-            action: nil
-        )
+        var configuration: UIButton.Configuration =
+            if #available(iOS 26.0, *) {
+                .glass()
+            } else {
+                .plain()
+            }
+        configuration.image = UIImage(systemName: "platter.filled.bottom.iphone")
+        configuration.cornerStyle = .capsule
+        closeButton.configuration = configuration
         closeButton.accessibilityLabel = "Close Sidebar"
-        closeButton.primaryAction = UIAction { [weak self] _ in
-            self?.onDismissRequested?()
-        }
-        navigationItem.rightBarButtonItem = closeButton
+        closeButton.addAction(
+            UIAction { [weak self] _ in
+                self?.onDismissRequested?()
+            },
+            for: .primaryActionTriggered
+        )
     }
 }
